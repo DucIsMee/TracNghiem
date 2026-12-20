@@ -1,0 +1,197 @@
+[
+  {
+    "id": "javascript-co-ban",
+    "title": "JavaScript căn bản",
+    "category": "JavaScript",
+    "description": "Ôn tập cú pháp, kiểu dữ liệu, biến và các biểu thức cơ bản.",
+    "durationMinutes": 15,
+    "difficulty": "Cơ bản",
+    "questions": [
+      {
+        "id": "js1",
+        "text": "Từ khóa nào khai báo một biến có thể gán lại trong JavaScript?",
+        "options": [
+          { "id": "a", "text": "const" },
+          { "id": "b", "text": "let" },
+          { "id": "c", "text": "static" },
+          { "id": "d", "text": "define" }
+        ],
+        "correctOptionId": "b"
+      },
+      {
+        "id": "js2",
+        "text": "Kết quả của biểu thức typeof null là gì?",
+        "options": [
+          { "id": "a", "text": "\"null\"" },
+          { "id": "b", "text": "\"undefined\"" },
+          { "id": "c", "text": "\"object\"" },
+          { "id": "d", "text": "\"boolean\"" }
+        ],
+        "correctOptionId": "c"
+      },
+      {
+        "id": "js3",
+        "text": "Phương thức nào chuyển một chuỗi JSON thành giá trị JavaScript?",
+        "options": [
+          { "id": "a", "text": "JSON.stringify()" },
+          { "id": "b", "text": "JSON.parse()" },
+          { "id": "c", "text": "JSON.decode()" },
+          { "id": "d", "text": "JSON.convert()" }
+        ],
+        "correctOptionId": "b"
+      },
+      {
+        "id": "js4",
+        "text": "Toán tử === trong JavaScript kiểm tra điều gì?",
+        "options": [
+          { "id": "a", "text": "Chỉ so sánh giá trị" },
+          { "id": "b", "text": "Chỉ so sánh kiểu dữ liệu" },
+          { "id": "c", "text": "So sánh giá trị sau khi ép kiểu" },
+          { "id": "d", "text": "So sánh giá trị và kiểu dữ liệu" }
+        ],
+        "correctOptionId": "d"
+      },
+      {
+        "id": "js5",
+        "text": "Phương thức nào thêm một phần tử vào cuối mảng?",
+        "options": [
+          { "id": "a", "text": "push()" },
+          { "id": "b", "text": "pop()" },
+          { "id": "c", "text": "shift()" },
+          { "id": "d", "text": "unshift()" }
+        ],
+        "correctOptionId": "a"
+      }
+    ]
+  },
+  {
+    "id": "dom-trinh-duyet",
+    "title": "DOM & trình duyệt",
+    "category": "Web",
+    "description": "Kiểm tra kiến thức về DOM, sự kiện và thao tác trên trình duyệt.",
+    "durationMinutes": 12,
+    "difficulty": "Trung bình",
+    "questions": [
+      {
+        "id": "dom1",
+        "text": "Phương thức nào trả về phần tử đầu tiên khớp với CSS selector?",
+        "options": [
+          { "id": "a", "text": "document.getElements()" },
+          { "id": "b", "text": "document.querySelector()" },
+          { "id": "c", "text": "document.findElement()" },
+          { "id": "d", "text": "document.selectAll()" }
+        ],
+        "correctOptionId": "b"
+      },
+      {
+        "id": "dom2",
+        "text": "Cách phổ biến để đăng ký một trình xử lý sự kiện là gì?",
+        "options": [
+          { "id": "a", "text": "element.on()" },
+          { "id": "b", "text": "element.listen()" },
+          { "id": "c", "text": "element.addEventListener()" },
+          { "id": "d", "text": "element.attach()" }
+        ],
+        "correctOptionId": "c"
+      },
+      {
+        "id": "dom3",
+        "text": "Thuộc tính nào thay đổi nội dung văn bản của một phần tử?",
+        "options": [
+          { "id": "a", "text": "textContent" },
+          { "id": "b", "text": "nodeName" },
+          { "id": "c", "text": "tagName" },
+          { "id": "d", "text": "parentNode" }
+        ],
+        "correctOptionId": "a"
+      },
+      {
+        "id": "dom4",
+        "text": "Lệnh nào ngăn hành vi mặc định của một sự kiện?",
+        "options": [
+          { "id": "a", "text": "event.stop()" },
+          { "id": "b", "text": "event.preventDefault()" },
+          { "id": "c", "text": "event.cancel()" },
+          { "id": "d", "text": "event.pause()" }
+        ],
+        "correctOptionId": "b"
+      },
+      {
+        "id": "dom5",
+        "text": "DOM là viết tắt của cụm từ nào?",
+        "options": [
+          { "id": "a", "text": "Data Object Model" },
+          { "id": "b", "text": "Document Oriented Method" },
+          { "id": "c", "text": "Dynamic Output Management" },
+          { "id": "d", "text": "Document Object Model" }
+        ],
+        "correctOptionId": "d"
+      }
+    ]
+  },
+  {
+    "id": "nodejs-nen-tang",
+    "title": "Node.js nền tảng",
+    "category": "Node.js",
+    "description": "Làm quen với môi trường Node.js, module và xử lý bất đồng bộ.",
+    "durationMinutes": 15,
+    "difficulty": "Trung bình",
+    "questions": [
+      {
+        "id": "node1",
+        "text": "Node.js sử dụng engine nào để thực thi JavaScript?",
+        "options": [
+          { "id": "a", "text": "SpiderMonkey" },
+          { "id": "b", "text": "V8" },
+          { "id": "c", "text": "JavaScriptCore" },
+          { "id": "d", "text": "Chakra" }
+        ],
+        "correctOptionId": "b"
+      },
+      {
+        "id": "node2",
+        "text": "Module tích hợp nào hỗ trợ đọc và ghi tệp trong Node.js?",
+        "options": [
+          { "id": "a", "text": "http" },
+          { "id": "b", "text": "path" },
+          { "id": "c", "text": "fs" },
+          { "id": "d", "text": "events" }
+        ],
+        "correctOptionId": "c"
+      },
+      {
+        "id": "node3",
+        "text": "Trong CommonJS, cú pháp nào nạp một module?",
+        "options": [
+          { "id": "a", "text": "import module from 'module'" },
+          { "id": "b", "text": "require('module')" },
+          { "id": "c", "text": "include('module')" },
+          { "id": "d", "text": "load('module')" }
+        ],
+        "correctOptionId": "b"
+      },
+      {
+        "id": "node4",
+        "text": "Promise.all() giải quyết như thế nào khi mọi Promise đều thành công?",
+        "options": [
+          { "id": "a", "text": "Trả về một mảng kết quả theo thứ tự đầu vào" },
+          { "id": "b", "text": "Trả về kết quả hoàn tất đầu tiên" },
+          { "id": "c", "text": "Trả về một đối tượng Promise duy nhất của phần tử đầu" },
+          { "id": "d", "text": "Gộp kết quả thành một chuỗi" }
+        ],
+        "correctOptionId": "a"
+      },
+      {
+        "id": "node5",
+        "text": "Thuộc tính nào chứa các tham số dòng lệnh của tiến trình Node.js?",
+        "options": [
+          { "id": "a", "text": "process.params" },
+          { "id": "b", "text": "process.args" },
+          { "id": "c", "text": "process.argv" },
+          { "id": "d", "text": "process.arguments" }
+        ],
+        "correctOptionId": "c"
+      }
+    ]
+  }
+]
