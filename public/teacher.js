@@ -111,6 +111,42 @@ function renderResults(attempts) {
   document.querySelector('#teacherAverage').textContent = attempts.length
     ? Math.round(attempts.reduce((sum, attempt) => sum + attempt.score, 0) / attempts.length)
     : '—';
+  const recentResults = document.querySelector('#teacherRecentResults');
+  recentResults.replaceChildren(...attempts.slice(0, 5).map((attempt) => {
+    const item = document.createElement('article');
+    item.className = 'teacher-recent-result';
+    const student = document.createElement('strong');
+    student.textContent = attempt.studentName;
+    const exam = document.createElement('span');
+    exam.textContent = attempt.examTitle;
+    const score = document.createElement('b');
+    score.textContent = `${attempt.score} điểm`;
+    item.append(student, exam, score);
+    return item;
+  }));
+  document.querySelector('#teacherEmptyRecent').classList.toggle('hidden', attempts.length > 0);
+}
+
+function setTeacherPage() {
+  const routePages = {
+    '/teacher': 'dashboard',
+    '/teacher/dashboard': 'dashboard',
+    '/teacher/exams': 'exams',
+    '/teacher/results': 'results'
+  };
+  const page = routePages[window.location.pathname] || 'dashboard';
+  const pageDetails = {
+    dashboard: { section: 'teacherDashboard', label: 'Tổng quan' },
+    exams: { section: 'examManagement', label: 'Quản lý đề thi' },
+    results: { section: 'resultManagement', label: 'Kết quả học viên' }
+  };
+  document.querySelectorAll('.teacher-page-section').forEach((section) => {
+    section.classList.toggle('hidden', section.id !== pageDetails[page].section);
+  });
+  document.querySelectorAll('[data-teacher-page]').forEach((link) => {
+    link.classList.toggle('active', link.dataset.teacherPage === page);
+  });
+  document.querySelector('#teacherBreadcrumb').textContent = pageDetails[page].label;
 }
 
 async function reloadTeacherData() {
@@ -232,6 +268,7 @@ document.querySelector('#teacherLogout').addEventListener('click', async () => {
 });
 
 renderQuestionPreview(importedQuestions);
+setTeacherPage();
 Promise.all([api('/api/auth/me'), reloadTeacherData()])
   .then(([{ user }]) => {
     if (!user || user.role !== 'admin') {

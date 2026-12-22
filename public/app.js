@@ -15,12 +15,14 @@ const state = {
 const views = {
   dashboard: document.querySelector('#dashboardView'),
   exams: document.querySelector('#examsView'),
+  assignments: document.querySelector('#assignmentsView'),
   results: document.querySelector('#resultsView'),
   exam: document.querySelector('#examView'),
   result: document.querySelector('#resultView')
 };
 
 const categories = ['Tất cả', 'JavaScript', 'Web', 'Node.js'];
+const optionLetters = ['A', 'B', 'C', 'D', 'E', 'F'];
 let toastTimeout;
 
 async function api(path, options = {}) {
@@ -49,12 +51,23 @@ function setView(viewName) {
   const labels = {
     dashboard: 'Tổng quan',
     exams: 'Danh sách đề',
+    assignments: 'Đề từ giáo viên',
     results: 'Lịch sử thi',
     exam: 'Đang làm bài',
     result: 'Kết quả bài thi'
   };
   document.querySelector('#breadcrumbCurrent').textContent = labels[viewName] || labels.dashboard;
   window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+function currentStudentView() {
+  const routeViews = {
+    '/home': 'dashboard',
+    '/exams': 'exams',
+    '/assignments': 'assignments',
+    '/history': 'results'
+  };
+  return routeViews[window.location.pathname] || 'dashboard';
 }
 
 function examMark(category) {
@@ -103,6 +116,25 @@ function renderExams() {
   });
   allExams.replaceChildren(...filtered.map(createExamCard));
   document.querySelector('#emptyExams').classList.toggle('hidden', filtered.length > 0);
+}
+
+function renderTeacherAssignments() {
+  const container = document.querySelector('#teacherExams');
+  const query = document.querySelector('#assignmentSearch').value.trim().toLocaleLowerCase('vi');
+  const assignedExams = state.exams.filter((exam) => {
+    if (!exam.createdBy) return false;
+    const searchableText = `${exam.title} ${exam.category} ${exam.description} ${exam.createdByName || ''}`.toLocaleLowerCase('vi');
+    return searchableText.includes(query);
+  });
+  container.replaceChildren(...assignedExams.map((exam) => {
+    const card = createExamCard(exam);
+    const teacher = document.createElement('span');
+    teacher.className = 'exam-teacher-name';
+    teacher.textContent = `Giáo viên: ${exam.createdByName || 'Giáo viên'}`;
+    card.insertBefore(teacher, card.querySelector('.exam-card-meta'));
+    return card;
+  }));
+  document.querySelector('#emptyTeacherExams').classList.toggle('hidden', assignedExams.length > 0);
 }
 
 function renderFilters() {
@@ -391,13 +423,12 @@ function renderResult(result, timeExpired) {
 document.querySelectorAll('[data-view-link]').forEach((button) => {
   button.addEventListener('click', (event) => {
     event.preventDefault();
-    const view = button.dataset.viewLink;
-    if (view === 'results') renderResults();
-    setView(view);
+    window.location.assign(button.getAttribute('href'));
   });
 });
 
 document.querySelector('#examSearch').addEventListener('input', renderExams);
+document.querySelector('#assignmentSearch').addEventListener('input', renderTeacherAssignments);
 document.querySelector('#startForm').addEventListener('submit', (event) => {
   event.preventDefault();
   const form = event.currentTarget;
@@ -411,7 +442,7 @@ document.querySelector('#leaveExam').addEventListener('click', () => {
   if (window.confirm('Rời bài thi? Tiến độ hiện tại sẽ không được lưu.')) {
     clearInterval(state.timer);
     state.activeExam = null;
-    setView('exams');
+    window.location.assign('/exams');
   }
 });
 document.querySelector('#previousQuestion').addEventListener('click', () => {
@@ -428,7 +459,7 @@ document.querySelector('#retryExam').addEventListener('click', () => {
 });
 
 document.querySelector('#accountButton').addEventListener('click', () => {
-  if (state.currentUser) return setView('dashboard');
+  if (state.currentUser) return window.location.assign('/home');
   openAuthDialog('login');
 });
 document.querySelector('#logoutButton').addEventListener('click', async () => {
@@ -486,10 +517,12 @@ Promise.all([api('/api/exams'), api('/api/auth/me')])
     state.exams = exams;
     state.currentUser = auth.user;
     renderExams();
+    renderTeacherAssignments();
     renderAccount();
     await loadAttempts();
     renderStats();
     renderResults();
+    setView(currentStudentView());
   })
   .catch((error) => {
     showToast(error.message);

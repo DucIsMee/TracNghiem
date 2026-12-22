@@ -42,6 +42,7 @@
             <button type="button" class="auth-tab active" data-login-mode="login" role="tab" aria-selected="true">Đăng nhập</button>
             <button type="button" class="auth-tab" data-login-mode="register" role="tab" aria-selected="false">Tạo tài khoản</button>
           </div>
+          <label class="role-check"><input id="teacherRole" type="checkbox"><span class="role-check-mark">✓</span><span>Tôi là giáo viên</span></label>
           <form id="loginPageForm" class="login-form">
             <label>Email<input name="email" type="email" autocomplete="email" maxlength="254" placeholder="ban@email.com" required></label>
             <label>Mật khẩu<input name="password" type="password" autocomplete="current-password" minlength="8" maxlength="128" placeholder="Nhập mật khẩu" required></label>
@@ -51,10 +52,7 @@
             <label>Họ và tên<input name="name" autocomplete="name" minlength="2" maxlength="50" placeholder="Tên của bạn" required></label>
             <label>Email<input name="email" type="email" autocomplete="email" maxlength="254" placeholder="ban@email.com" required></label>
             <label>Mật khẩu<input name="password" type="password" autocomplete="new-password" minlength="8" maxlength="128" placeholder="Ít nhất 8 ký tự" required></label>
-            <details class="teacher-access">
-              <summary>Bạn là giáo viên?</summary>
-              <label>Mã mở quyền giáo viên<input name="adminSetupKey" type="password" autocomplete="off" placeholder="Nhập mã do quản trị viên cấp"></label>
-            </details>
+            <label class="teacher-access hidden">Mã mở quyền giáo viên<input name="adminSetupKey" type="password" autocomplete="off" placeholder="Nhập mã do quản trị viên cấp"></label>
             <button class="button button-primary button-full login-submit" type="submit">Tạo tài khoản <span>→</span></button>
           </form>
           <p class="login-error hidden" id="loginError" role="alert"></p>

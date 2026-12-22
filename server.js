@@ -376,7 +376,8 @@ function createServer(options = {}) {
       pathname = '/login.html';
     }
 
-    if (request.method === 'GET' && pathname === '/home') {
+    const studentPages = new Set(['/home', '/exams', '/assignments', '/history']);
+    if (request.method === 'GET' && studentPages.has(pathname)) {
       if (!user) {
         response.writeHead(302, { Location: '/login' });
         return response.end();
@@ -399,7 +400,8 @@ function createServer(options = {}) {
       }
     }
 
-    if (request.method === 'GET' && pathname === '/teacher') {
+    const teacherPages = new Set(['/teacher', '/teacher/dashboard', '/teacher/exams', '/teacher/results']);
+    if (request.method === 'GET' && teacherPages.has(pathname)) {
       if (!user || user.role !== 'admin') {
         response.writeHead(302, { Location: user ? '/home' : '/login' });
         return response.end();
@@ -439,6 +441,12 @@ function createServer(options = {}) {
       const isAdmin = typeof body.adminSetupKey === 'string' && setupKey.length > 0
         && Buffer.byteLength(body.adminSetupKey) === Buffer.byteLength(setupKey)
         && crypto.timingSafeEqual(Buffer.from(body.adminSetupKey), Buffer.from(setupKey));
+      if (body.accountType !== undefined && !['student', 'teacher'].includes(body.accountType)) {
+        return sendJson(response, 400, { error: 'Loại tài khoản không hợp lệ.' });
+      }
+      if (body.accountType === 'teacher' && !isAdmin) {
+        return sendJson(response, 403, { error: 'Cần mã mở quyền giáo viên hợp lệ để tạo tài khoản giáo viên.' });
+      }
       if (body.adminSetupKey && !isAdmin) {
         return sendJson(response, 403, { error: 'Mã mở quyền giáo viên không chính xác.' });
       }
@@ -477,6 +485,16 @@ function createServer(options = {}) {
       const valid = storedHash && Buffer.byteLength(passwordHash) === Buffer.byteLength(storedHash)
         && crypto.timingSafeEqual(Buffer.from(passwordHash), Buffer.from(storedHash));
       if (!valid) return sendJson(response, 401, { error: 'Email hoặc mật khẩu không chính xác.' });
+      if (body.accountType !== undefined && !['student', 'teacher'].includes(body.accountType)) {
+        return sendJson(response, 400, { error: 'Vui lòng chọn loại tài khoản hợp lệ.' });
+      }
+      if (body.accountType && body.accountType !== (user.role === 'admin' ? 'teacher' : 'student')) {
+        return sendJson(response, 403, {
+          error: body.accountType === 'teacher'
+            ? 'Tài khoản này không có quyền giáo viên.'
+            : 'Đây là tài khoản giáo viên. Hãy chọn “Tôi là giáo viên”.'
+        });
+      }
       return sendJson(response, 200, { user: publicUser(user) }, { 'Set-Cookie': issueSession(user) });
     }
 
@@ -499,6 +517,7 @@ function createServer(options = {}) {
           difficulty: exam.difficulty,
           questionCount: exam.questions.length,
           createdBy: exam.createdBy || null,
+          createdByName: users.find((item) => item.id === exam.createdBy)?.name || null,
           maxAttempts: Number.isInteger(exam.maxAttempts) ? exam.maxAttempts : 0,
           startAt: exam.startAt || null,
           endAt: exam.endAt || null,
@@ -567,15 +586,18 @@ function createServer(options = {}) {
         shuffleQuestions: body.shuffleQuestions === true,
         shuffleOptions: body.shuffleOptions === true,
         createdBy: user.id,
-        questions: body.questions.map((question) => ({
-          id: crypto.randomUUID(),
-          text: question.text.trim(),
-          options: question.options.map((option) => ({
+        questions: body.questions.map((question) => {
+          const options = question.options.map((option) => ({
             id: crypto.randomUUID(),
             text: option.text.trim()
-          })),
-          correctOptionId: question.options[question.correctOptionIndex].id
-        }))
+          }));
+          return {
+            id: crypto.randomUUID(),
+            text: question.text.trim(),
+            options,
+            correctOptionId: options[question.correctOptionIndex].id
+          };
+        })
       };
       exams.unshift(exam);
       await persistJson(examsFile, exams);

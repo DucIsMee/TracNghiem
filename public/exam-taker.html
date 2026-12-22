@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <title>Giải Đề</title>
+  <style>
+    body { font-family: Arial, sans-serif; max-width: 800px; margin: 2rem auto; padding: 0 1rem; background: #f4f4f4; }
+    .header { background: #2c3e50; color: #fff; padding: 1rem; margin-bottom: 2rem; text-align: center; border-radius: 4px; }
+    .question-card { background: #fff; padding: 1.5rem; margin-bottom: 1rem; border-radius: 8px; box-shadow: 0 2px 5px rgba(0,0,0,0.1); border-left: 5px solid #3498db; }
+    .question-text { font-size: 1.1rem; font-weight: bold; margin-bottom: 1rem; }
+    .option-label { display: block; padding: 0.5rem; margin: 0.5rem 0; cursor: pointer; border: 1px solid #ddd; border-radius: 4px; }
+    .option-label:hover { background: #eef; }
+    .option-label input { margin-right: 10px; }
+    .submit-btn { display: block; width: 100%; padding: 1rem; background: #27ae60; color: #fff; text-align: center; font-size: 1.2rem; border: none; border-radius: 5px; margin-top: 2rem; cursor: pointer; }
+    .submit-btn:hover { background: #219150; }
+    .timer { text-align: center; color: #e74c3c; font-weight: bold; font-size: 1.2rem; margin-bottom: 1rem; }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <h1>Phòng Thi</h1>
+  </div>
+  <div id="exam-container"></div>
+  <button id="submit-btn" class="submit-btn" style="display:none;">Gửi Đề</button>
+  <div id="status" style="text-align:center;font-weight:bold;"></div>
+  <script src="exam-taker.js"></script>
+</body>
+</html>

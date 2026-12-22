@@ -33,6 +33,7 @@ async function register(baseUrl, options = {}) {
       name: options.name || 'Minh Anh',
       email: options.email || 'minh@example.com',
       password: options.password || 'password-123',
+      accountType: options.accountType,
       adminSetupKey: options.adminSetupKey
     })
   });
@@ -221,6 +222,19 @@ test('allows setup-key teachers to create and delete validated exams only', asyn
   const detailsResponse = await fetch(`${baseUrl}/api/exams/${exam.id}`);
   const details = await detailsResponse.json();
   assert.equal('correctOptionId' in details.questions[0], false);
+  const answers = {
+    [details.questions[0].id]: details.questions[0].options[1].id,
+    [details.questions[1].id]: details.questions[1].options[0].id
+  };
+  const submission = await fetch(`${baseUrl}/api/attempts`, {
+    method: 'POST',
+    headers: authHeaders(student.cookie, true),
+    body: JSON.stringify({ examId: exam.id, answers })
+  });
+  const result = await submission.json();
+  assert.equal(submission.status, 201);
+  assert.equal(result.correctCount, 2);
+  assert.equal(result.score, 100);
 
   const invalid = await fetch(`${baseUrl}/api/exams`, {
     method: 'POST',
@@ -248,6 +262,34 @@ test('does not grant teacher privileges for an incorrect setup key', async (t) =
   assert.equal(account.payload.user, undefined);
 });
 
+test('requires a valid setup key for a selected teacher account and checks login role', async (t) => {
+  const { baseUrl } = await startTestServer(t, { adminSetupKey: 'teacher-secret' });
+  const denied = await register(baseUrl, {
+    email: 'teacher-no-key@example.com',
+    accountType: 'teacher'
+  });
+  assert.equal(denied.response.status, 403);
+
+  const teacher = await register(baseUrl, {
+    email: 'teacher@example.com',
+    accountType: 'teacher',
+    adminSetupKey: 'teacher-secret'
+  });
+  assert.equal(teacher.response.status, 201);
+  assert.equal(teacher.payload.user.role, 'admin');
+
+  const wrongRole = await fetch(`${baseUrl}/api/auth/login`, {
+    method: 'POST',
+    headers: authHeaders(null, true),
+    body: JSON.stringify({
+      email: 'teacher@example.com',
+      password: 'password-123',
+      accountType: 'student'
+    })
+  });
+  assert.equal(wrongRole.status, 403);
+});
+
 test('routes visitors to a standalone login page and redirects signed-in users by role', async (t) => {
   const { baseUrl } = await startTestServer(t, { adminSetupKey: 'teacher-secret' });
   const root = await fetch(baseUrl, { redirect: 'manual' });
@@ -258,11 +300,14 @@ test('routes visitors to a standalone login page and redirects signed-in users b
   assert.equal(loginPage.status, 200);
   const loginHtml = await loginPage.text();
   assert.match(loginHtml, /id="loginPageForm"/);
+  assert.match(loginHtml, /id="teacherRole"/);
   assert.doesNotMatch(loginHtml, /id="dashboardView"/);
 
-  const protectedHome = await fetch(`${baseUrl}/home`, { redirect: 'manual' });
-  assert.equal(protectedHome.status, 302);
-  assert.equal(protectedHome.headers.get('location'), '/login');
+  for (const route of ['/home', '/exams', '/assignments', '/history', '/index.html']) {
+    const protectedPage = await fetch(`${baseUrl}${route}`, { redirect: 'manual' });
+    assert.equal(protectedPage.status, 302);
+    assert.equal(protectedPage.headers.get('location'), '/login');
+  }
 
   const student = await register(baseUrl);
   const studentRoot = await fetch(baseUrl, {
@@ -275,9 +320,14 @@ test('routes visitors to a standalone login page and redirects signed-in users b
     headers: authHeaders(student.cookie)
   });
   assert.equal(studentTeacherPage.headers.get('location'), '/home');
-  const homePage = await fetch(`${baseUrl}/home`, { headers: authHeaders(student.cookie) });
-  assert.equal(homePage.status, 200);
-  const studentHtml = await homePage.text();
+  for (const route of ['/home', '/exams', '/assignments', '/history']) {
+    const page = await fetch(`${baseUrl}${route}`, { headers: authHeaders(student.cookie) });
+    assert.equal(page.status, 200);
+  }
+  const studentHtml = await (await fetch(`${baseUrl}/assignments`, {
+    headers: authHeaders(student.cookie)
+  })).text();
+  assert.match(studentHtml, /href="\/assignments" data-view-link="assignments"/);
   assert.match(studentHtml, /id="dashboardView"/);
   assert.doesNotMatch(studentHtml, /id="createExamForm"/);
   assert.doesNotMatch(studentHtml, /id="addQuestion"/);
@@ -297,12 +347,17 @@ test('routes visitors to a standalone login page and redirects signed-in users b
     headers: authHeaders(teacher.cookie)
   });
   assert.equal(teacherHome.headers.get('location'), '/teacher');
-  const teacherPage = await fetch(`${baseUrl}/teacher`, {
+  for (const route of ['/teacher', '/teacher/dashboard', '/teacher/exams', '/teacher/results']) {
+    const page = await fetch(`${baseUrl}${route}`, {
+      headers: authHeaders(teacher.cookie)
+    });
+    assert.equal(page.status, 200);
+  }
+  const teacherHtml = await (await fetch(`${baseUrl}/teacher/results`, {
     headers: authHeaders(teacher.cookie)
-  });
-  assert.equal(teacherPage.status, 200);
-  const teacherHtml = await teacherPage.text();
+  })).text();
   assert.match(teacherHtml, /Không gian giáo viên/);
+  assert.match(teacherHtml, /data-teacher-page="results"/);
   assert.match(teacherHtml, /id="teacherExamFile"/);
   assert.doesNotMatch(teacherHtml, /id="teacherAddQuestion"/);
 

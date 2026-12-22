@@ -7,8 +7,9 @@
 - Ba đề thi mẫu về JavaScript căn bản, DOM và Node.js.
 - Đăng ký, đăng nhập và đăng xuất tài khoản học viên.
 - Phân quyền học viên/giáo viên; học viên chỉ xem được lịch sử thi của mình.
+- Học viên xem thống kê bài đã làm, làm đề từ giáo viên và tra cứu lịch sử qua các trang riêng.
 - Giáo viên nhập đề từ DOCX/TXT, rà soát bản xem trước, cấu hình đề và xóa đề.
-- Giáo viên nhập đề từ DOCX/TXT theo mẫu, rà soát nội dung và chỉnh đáp án trước khi lưu.
+- Giáo viên theo dõi thống kê, quản lý đề và xem kết quả học viên qua các trang riêng.
 - Cài đặt đề: thời lượng, lịch mở/đóng, số lượt làm tối đa, trộn câu hỏi và trộn lựa chọn.
 - Tìm kiếm, lọc đề theo chủ đề.
 - Đồng hồ đếm ngược, điều hướng câu hỏi và đánh dấu tiến độ.
@@ -37,7 +38,7 @@ $env:ADMIN_SETUP_KEY = "thay-bang-ma-bi-mat-cua-ban"
 npm start
 ```
 
-Sau đó chọn **Tạo tài khoản** và nhập mã này vào trường **Mã mở quyền giáo viên**. Không chia sẻ mã này cho học viên. Khi không cần tạo thêm tài khoản giáo viên, hãy xóa biến môi trường hoặc đổi mã. Trong môi trường triển khai HTTPS, đặt `NODE_ENV=production` để cookie phiên có thuộc tính `Secure`.
+Sau đó chọn **Tạo tài khoản**, tích **Tôi là giáo viên** và nhập mã này vào trường **Mã mở quyền giáo viên**. Khi đăng nhập, tích **Tôi là giáo viên** để xác nhận loại tài khoản. Không chia sẻ mã này cho học viên. Khi không cần tạo thêm tài khoản giáo viên, hãy xóa biến môi trường hoặc đổi mã. Trong môi trường triển khai HTTPS, đặt `NODE_ENV=production` để cookie phiên có thuộc tính `Secure`.
 
 ### Nhập đề từ DOCX/TXT
 
@@ -53,7 +54,7 @@ npm test
 
 - `GET /api/exams` — danh sách đề thi.
 - `GET /api/exams/:id` — nội dung đề, không bao gồm đáp án đúng.
-- `POST /api/auth/register` — tạo tài khoản học viên; có thể gửi `adminSetupKey` để tạo tài khoản giáo viên.
+- `POST /api/auth/register` — tạo tài khoản với `accountType` là `student` hoặc `teacher`; loại giáo viên cần `adminSetupKey` hợp lệ.
 - `POST /api/auth/login` và `POST /api/auth/logout` — đăng nhập và đăng xuất bằng cookie phiên HTTP-only.
 - `GET /api/auth/me` — thông tin tài khoản hiện tại.
 - `POST /api/exams` và `DELETE /api/exams/:id` — tạo/xóa đề; chỉ giáo viên được phép.
@@ -64,8 +65,9 @@ npm test
 ## Các trang
 
 - `/login` — trang đăng nhập và đăng ký riêng.
-- `/home` — không gian làm bài và lịch sử của học viên.
-- `/teacher` — bảng điều khiển giáo viên, quản lý đề và xem kết quả học viên. Trang được bảo vệ ở máy chủ; học viên không thể truy cập.
+- `/home` — tổng quan thống kê bài thi của học viên.
+- `/assignments`, `/exams`, `/history` — đề từ giáo viên, kho đề và lịch sử thi.
+- `/teacher/dashboard`, `/teacher/exams`, `/teacher/results` — tổng quan, quản lý đề và kết quả học viên. Các trang giáo viên được bảo vệ ở máy chủ.
 
 Dữ liệu câu hỏi ban đầu nằm trong `data/exams.json`; tài khoản, đề mới và kết quả thi lần lượt lưu tại `data/users.json`, `data/exams.json` và `data/attempts.json`. Phiên đăng nhập được lưu trong bộ nhớ máy chủ và cần đăng nhập lại sau khi khởi động lại ứng dụng.
 

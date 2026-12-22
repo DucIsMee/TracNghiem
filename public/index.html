@@ -15,22 +15,23 @@
   <body>
     <div class="app-shell">
       <aside class="sidebar">
-        <a class="brand" href="#" data-view-link="dashboard" aria-label="ScriptLab, trang chủ">
+        <a class="brand" href="/home" aria-label="ScriptLab, trang chủ">
           <span class="brand-mark" aria-hidden="true">&lt;/&gt;</span>
           <span>script<span class="brand-accent">lab</span></span>
         </a>
         <div class="sidebar-label">KHÔNG GIAN HỌC TẬP</div>
         <nav class="side-nav" aria-label="Điều hướng chính">
-          <button class="nav-link active" data-view-link="dashboard"><span class="nav-icon">⌂</span> Tổng quan</button>
-          <button class="nav-link" data-view-link="exams"><span class="nav-icon">▤</span> Danh sách đề</button>
-          <button class="nav-link" data-view-link="results"><span class="nav-icon">◷</span> Lịch sử thi</button>
+          <a class="nav-link" href="/home" data-view-link="dashboard"><span class="nav-icon">⌂</span> Tổng quan</a>
+          <a class="nav-link" href="/assignments" data-view-link="assignments"><span class="nav-icon">✎</span> Đề từ giáo viên</a>
+          <a class="nav-link" href="/exams" data-view-link="exams"><span class="nav-icon">▤</span> Danh sách đề</a>
+          <a class="nav-link" href="/history" data-view-link="results"><span class="nav-icon">◷</span> Lịch sử thi</a>
         </nav>
         <div class="sidebar-bottom">
           <div class="sidebar-note">
             <span class="note-icon">✦</span>
             <strong>Học một chút mỗi ngày</strong>
             <p>Mỗi câu hỏi đúng là một bước tiến gần hơn đến mục tiêu của bạn.</p>
-            <button class="text-button" data-view-link="exams">Chọn đề thi <span>→</span></button>
+            <a class="text-button" href="/exams">Chọn đề thi <span>→</span></a>
           </div>
           <div class="sidebar-footer"><span class="status-dot"></span> Hệ thống đang hoạt động</div>
         </div>
@@ -52,7 +53,7 @@
               <span class="eyebrow"><span class="eyebrow-dot"></span> GÓC HỌC TẬP CỦA BẠN</span>
               <h1>Chào bạn, <span>sẵn sàng thử sức?</span></h1>
               <p>Luyện tập kiến thức JavaScript và Node.js qua những bài thi ngắn, thú vị.</p>
-              <button class="button button-light" data-view-link="exams">Khám phá đề thi <span>→</span></button>
+              <a class="button button-light" href="/exams">Khám phá đề thi <span>→</span></a>
             </div>
             <div class="banner-art" aria-hidden="true">
               <div class="art-orbit orbit-one"></div>
@@ -71,7 +72,7 @@
           <section class="section-block" id="featuredSection">
             <div class="section-heading">
               <div><span class="eyebrow muted-eyebrow">BẮT ĐẦU ÔN TẬP</span><h2>Đề thi nổi bật <span class="heading-count" id="examCount">0</span></h2></div>
-              <button class="text-button view-all-button" data-view-link="exams">Xem tất cả <span>→</span></button>
+              <a class="text-button view-all-button" href="/exams">Xem tất cả <span>→</span></a>
             </div>
             <div class="exam-grid" id="featuredExams"></div>
           </section>
@@ -86,10 +87,17 @@
           <p class="empty-state hidden" id="emptyExams">Không tìm thấy đề thi phù hợp.</p>
         </section>
 
+        <section class="view-section hidden" id="assignmentsView">
+          <div class="page-heading"><span class="eyebrow muted-eyebrow">BÀI TẬP CỦA GIÁO VIÊN</span><h1>Đề thi từ giáo viên</h1><p>Các đề giáo viên đã đăng để bạn làm và nộp bài trực tuyến.</p></div>
+          <label class="search-box"><span>⌕</span><input id="assignmentSearch" type="search" placeholder="Tìm đề thi hoặc giáo viên..." aria-label="Tìm đề giáo viên"><kbd>/</kbd></label>
+          <div class="exam-grid exam-grid-wide" id="teacherExams"></div>
+          <div class="empty-panel hidden" id="emptyTeacherExams"><span class="empty-illustration">✎</span><h3>Chưa có đề từ giáo viên</h3><p>Khi giáo viên đăng đề, bạn sẽ tìm thấy bài thi tại đây.</p></div>
+        </section>
+
         <section class="view-section hidden" id="resultsView">
-          <div class="page-heading"><span class="eyebrow muted-eyebrow">HÀNH TRÌNH CỦA BẠN</span><h1>Lịch sử thi</h1><p>Xem lại những lần làm bài và theo dõi tiến độ học tập.</p></div>
+          <div class="page-heading"><span class="eyebrow muted-eyebrow">HÀNH TRÌNH CỦA BẠN</span><h1>Lịch sử thi</h1><p>Xem điểm và các bài thi đã nộp từ tài khoản của bạn.</p></div>
           <div class="results-list" id="resultsList"></div>
-          <div class="empty-panel hidden" id="emptyResults"><span class="empty-illustration">◷</span><h3>Chưa có bài thi nào</h3><p>Bắt đầu làm một đề thi, kết quả của bạn sẽ xuất hiện ở đây.</p><button class="button button-primary" data-view-link="exams">Chọn đề thi <span>→</span></button></div>
+          <div class="empty-panel hidden" id="emptyResults"><span class="empty-illustration">◷</span><h3>Chưa có bài thi nào</h3><p>Bắt đầu làm một đề thi, kết quả của bạn sẽ xuất hiện ở đây.</p><a class="button button-primary" href="/assignments">Xem đề từ giáo viên <span>→</span></a></div>
         </section>
 
         <section class="view-section hidden" id="examView">
@@ -115,7 +123,7 @@
         <section class="view-section hidden" id="resultView">
           <div class="result-header"><span class="eyebrow muted-eyebrow">KẾT QUẢ BÀI THI</span><h1 id="resultGreeting">Hoàn thành bài thi!</h1><p id="resultSubtitle"></p></div>
           <article class="score-card"><div class="score-ring" id="scoreRing"><div><strong id="resultScore">0</strong><span>ĐIỂM</span></div></div><div class="score-copy"><span class="eyebrow muted-eyebrow">KẾT QUẢ CỦA BẠN</span><h2 id="resultMessage"></h2><p id="resultDetails"></p><div class="score-actions"><button class="button button-primary" id="retryExam">Làm lại đề này <span>↻</span></button><button class="button button-outline" data-view-link="results">Xem lịch sử</button></div></div><div class="score-decoration" aria-hidden="true">✦</div></article>
-          <section class="review-section"><div class="section-heading"><div><span class="eyebrow muted-eyebrow">ÔN TẬP SAU BÀI THI</span><h2>Đáp án chi tiết</h2></div></div><div class="review-list" id="reviewList"></div></section>
+          <section class="review-section"><div class="section-heading"><div><span class="eyebrow muted-eyebrow">ÔN TẬP SAU BÀI THI</span><h2>Đáp án chi tiết</h2></div><a class="text-button" href="/history">Toàn bộ lịch sử <span>→</span></a></div><div class="review-list" id="reviewList"></div></section>
         </section>
       </main>
     </div>

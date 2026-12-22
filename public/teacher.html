@@ -21,9 +21,9 @@
         </a>
         <span class="teacher-sidebar-caption">KHÔNG GIAN GIẢNG DẠY</span>
         <nav class="teacher-navigation" aria-label="Điều hướng giáo viên">
-          <a class="teacher-nav-link active" href="#overview"><span>⌂</span> Tổng quan</a>
-          <a class="teacher-nav-link" href="#examManagement"><span>▤</span> Quản lý đề thi</a>
-          <a class="teacher-nav-link" href="#resultManagement"><span>◷</span> Kết quả học viên</a>
+          <a class="teacher-nav-link" href="/teacher/dashboard" data-teacher-page="dashboard"><span>⌂</span> Tổng quan</a>
+          <a class="teacher-nav-link" href="/teacher/exams" data-teacher-page="exams"><span>▤</span> Quản lý đề thi</a>
+          <a class="teacher-nav-link" href="/teacher/results" data-teacher-page="results"><span>◷</span> Kết quả học viên</a>
         </nav>
         <div class="teacher-sidebar-bottom">
           <div class="teacher-sidebar-note"><span>✦</span><strong>Không gian giáo viên</strong><p>Tạo đề luyện tập và theo dõi kết quả của lớp học tại đây.</p></div>
@@ -32,21 +32,28 @@
       </aside>
       <main class="teacher-main">
         <header class="teacher-topbar">
-          <div class="teacher-breadcrumb">Không gian giảng dạy <span>/</span> <strong>Tổng quan</strong></div>
+          <div class="teacher-breadcrumb">Không gian giảng dạy <span>/</span> <strong id="teacherBreadcrumb">Tổng quan</strong></div>
           <div class="teacher-account"><span class="teacher-avatar">GV</span><span id="teacherName">Giáo viên</span><button id="teacherLogout" type="button">Đăng xuất</button></div>
         </header>
         <div class="teacher-content">
-          <section class="teacher-welcome" id="overview">
-            <div><span class="eyebrow"><span class="eyebrow-dot"></span> BẢNG ĐIỀU KHIỂN GIÁO VIÊN</span><h1>Xin chào, <span id="teacherWelcomeName">thầy cô</span></h1><p>Quản lý nội dung ôn tập và theo dõi hành trình của học viên.</p></div>
-            <span class="teacher-welcome-mark" aria-hidden="true">⌘</span>
-          </section>
-          <section class="teacher-stats" aria-label="Thống kê">
-            <article class="teacher-stat"><span>Tổng số đề thi</span><strong id="teacherExamCount">0</strong><small>đề đang hiển thị</small></article>
-            <article class="teacher-stat"><span>Lượt làm bài</span><strong id="teacherAttemptCount">0</strong><small>kết quả đã ghi nhận</small></article>
-            <article class="teacher-stat"><span>Điểm trung bình</span><strong id="teacherAverage">—</strong><small>trên thang điểm 100</small></article>
+          <section class="teacher-page-section" id="teacherDashboard">
+            <section class="teacher-welcome" id="overview">
+              <div><span class="eyebrow"><span class="eyebrow-dot"></span> BẢNG ĐIỀU KHIỂN GIÁO VIÊN</span><h1>Xin chào, <span id="teacherWelcomeName">thầy cô</span></h1><p>Thống kê nhanh đề thi và kết quả học viên của bạn.</p></div>
+              <span class="teacher-welcome-mark" aria-hidden="true">⌘</span>
+            </section>
+            <section class="teacher-stats" aria-label="Thống kê">
+              <article class="teacher-stat"><span>Tổng số đề thi</span><strong id="teacherExamCount">0</strong><small>đề đang hiển thị</small></article>
+              <article class="teacher-stat"><span>Lượt làm bài</span><strong id="teacherAttemptCount">0</strong><small>kết quả đã ghi nhận</small></article>
+              <article class="teacher-stat"><span>Điểm trung bình</span><strong id="teacherAverage">—</strong><small>trên thang điểm 100</small></article>
+            </section>
+            <section class="teacher-dashboard-latest">
+              <div class="teacher-section-heading"><div><span class="eyebrow muted-eyebrow">MỚI NHẤT</span><h2>Bài nộp gần đây</h2><p>Theo dõi nhanh tiến độ làm bài.</p></div><a class="text-button" href="/teacher/results">Xem tất cả <span>→</span></a></div>
+              <div class="teacher-recent-results" id="teacherRecentResults"></div>
+              <div class="teacher-empty hidden" id="teacherEmptyRecent">Chưa có học viên nộp bài.</div>
+            </section>
           </section>
 
-          <section class="teacher-section" id="examManagement">
+          <section class="teacher-section teacher-page-section hidden" id="examManagement">
             <div class="teacher-section-heading"><div><span class="eyebrow muted-eyebrow">NGÂN HÀNG CÂU HỎI</span><h2>Quản lý đề thi</h2><p>Nhập đề từ tệp DOCX/TXT hoặc xóa đề không còn sử dụng.</p></div></div>
             <div class="teacher-import-box">
               <span class="teacher-import-icon">↑</span>
@@ -74,7 +81,7 @@
             <div class="teacher-empty hidden" id="teacherEmptyExams">Chưa có đề thi nào.</div>
           </section>
 
-          <section class="teacher-section teacher-results-section" id="resultManagement">
+          <section class="teacher-section teacher-results-section teacher-page-section hidden" id="resultManagement">
             <div class="teacher-section-heading"><div><span class="eyebrow muted-eyebrow">TIẾN ĐỘ LỚP HỌC</span><h2>Kết quả học viên</h2><p>Xem các bài thi đã nộp trong hệ thống.</p></div></div>
             <div class="teacher-results-wrap"><table class="teacher-results-table"><thead><tr><th>Học viên</th><th>Đề thi</th><th>Kết quả</th><th>Thời gian nộp</th></tr></thead><tbody id="teacherResults"></tbody></table><div class="teacher-empty hidden" id="teacherEmptyResults">Chưa có học viên nộp bài.</div></div>
           </section>

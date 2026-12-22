@@ -33,7 +33,7 @@ button { cursor: pointer; }
 .note-icon { color: #f0a94f; font-size: 18px; }
 .sidebar-note strong { display: block; margin-top: 10px; font-size: 12px; }
 .sidebar-note p { margin: 7px 0 12px; color: var(--muted); font-size: 11px; line-height: 1.6; }
-.text-button { padding: 0; border: 0; color: var(--purple); background: none; font-size: 12px; font-weight: 700; }
+.text-button { padding: 0; border: 0; color: var(--purple); background: none; font-size: 12px; font-weight: 700; text-decoration: none; }
 .text-button span { margin-left: 5px; }
 .sidebar-footer { display: flex; align-items: center; gap: 8px; padding: 19px 7px 0; color: #9697a8; font-size: 10px; }
 .status-dot, .eyebrow-dot { width: 7px; height: 7px; border-radius: 50%; background: #52c99a; }
@@ -334,6 +334,11 @@ button { cursor: pointer; }
 .login-form-wrap h2 { margin: 10px 0 5px; font-family: Manrope, sans-serif; font-size: 27px; letter-spacing: -.8px; }
 .login-intro { margin: 0 0 21px; color: #8c8c9f; font-size: 11px; line-height: 1.6; }
 .login-tabs { margin-bottom: 18px; }
+.role-check { display: flex; width: fit-content; align-items: center; gap: 9px; margin: -4px 0 15px; color: #66667c; cursor: pointer; font-size: 11px; font-weight: 600; }
+.role-check input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.role-check-mark { display: grid; width: 17px; height: 17px; place-items: center; border: 1px solid #dcd9e9; border-radius: 5px; color: transparent; background: #fff; font-size: 11px; }
+.role-check input:checked + .role-check-mark { border-color: #7564df; color: #fff; background: #7564df; }
+.role-check input:focus-visible + .role-check-mark { outline: 3px solid #8b7de71a; outline-offset: 2px; }
 .login-form { display: grid; gap: 14px; }
 .login-form label { display: grid; gap: 7px; color: #66667c; font-size: 10px; font-weight: 700; }
 .login-form input { width: 100%; min-height: 42px; padding: 10px 12px; border: 1px solid #e8e7ef; border-radius: 7px; outline: 0; color: #4e4e63; background: #fff; font: 400 11px "DM Sans", sans-serif; }
@@ -341,8 +346,6 @@ button { cursor: pointer; }
 .login-form input::placeholder { color: #b0b0bd; }
 .login-submit { min-height: 42px; margin-top: 4px; font-size: 11px; }
 .teacher-access { padding: 10px 11px; border: 1px solid #efedf6; border-radius: 8px; background: #fbfaff; }
-.teacher-access summary { color: #6f60d7; cursor: pointer; font-size: 10px; font-weight: 700; }
-.teacher-access label { margin-top: 12px; }
 .login-error { margin: 13px 0 0; padding: 10px 11px; border: 1px solid #f3ddda; border-radius: 7px; color: #a84940; background: #fff6f5; font-size: 10px; line-height: 1.5; }
 .login-privacy { margin: 17px 0 0; color: #a0a0af; font-size: 9px; line-height: 1.6; }
 .login-mobile-footer { display: none; }
@@ -383,6 +386,13 @@ button { cursor: pointer; }
 .teacher-stat > span { color: #85859a; font-size: 9px; }
 .teacher-stat strong { font-family: Manrope, sans-serif; font-size: 22px; }
 .teacher-stat small { color: #a0a0af; font-size: 8px; }
+.teacher-dashboard-latest { margin-top: 27px; padding: 20px; border: 1px solid #edecf3; border-radius: 10px; background: #fff; }
+.teacher-recent-results { display: grid; gap: 8px; }
+.teacher-recent-result { display: grid; grid-template-columns: minmax(110px, .7fr) minmax(0, 1.5fr) auto; align-items: center; gap: 14px; padding: 11px 12px; border: 1px solid #f0eff5; border-radius: 8px; }
+.teacher-recent-result strong { overflow: hidden; color: #55556b; font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
+.teacher-recent-result > span { overflow: hidden; color: #85859a; font-size: 9px; text-overflow: ellipsis; white-space: nowrap; }
+.teacher-recent-result b { color: #6554d2; font-size: 9px; white-space: nowrap; }
+.exam-teacher-name { display: block; margin-top: 7px; color: #6758d4; font-size: 9px; font-weight: 600; }
 .teacher-section { margin-top: 27px; scroll-margin-top: 20px; }
 .teacher-section-heading { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin-bottom: 13px; }
 .teacher-section-heading h2 { margin: 5px 0 3px; font-family: Manrope, sans-serif; font-size: 17px; letter-spacing: -.3px; }
@@ -465,6 +475,9 @@ button { cursor: pointer; }
   .teacher-stat strong { font-size: 19px; }
   .teacher-stat small { font-size: 7px; }
   .teacher-section-heading { align-items: flex-start; }
+  .teacher-recent-result { grid-template-columns: minmax(0, 1fr) auto; gap: 6px 10px; }
+  .teacher-recent-result > span { grid-column: 1; grid-row: 2; }
+  .teacher-recent-result b { grid-column: 2; grid-row: 1 / span 2; }
   .teacher-section-heading > .button { flex: 0 0 auto; padding: 0 9px; font-size: 8px; }
   .teacher-exam-fields { gap: 9px; }
   .teacher-form-actions { align-items: flex-start; flex-direction: column; }
