@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const zlib = require('node:zlib');
 const { createServer } = require('../server');
 
 async function startTestServer(t, options = {}) {
@@ -45,6 +46,46 @@ function authHeaders(cookie, contentType = false) {
     ...(cookie ? { Cookie: cookie } : {}),
     ...(contentType ? { 'Content-Type': 'application/json' } : {})
   };
+}
+
+function makeDocx(paragraphs) {
+  const fileName = Buffer.from('word/document.xml');
+  const escapeXml = (text) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const documentXml = Buffer.from(
+    `<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>${paragraphs
+      .map((text) => `<w:p><w:r><w:t xml:space="preserve">${escapeXml(text)}</w:t></w:r></w:p>`)
+      .join('')}<w:sectPr/></w:body></w:document>`
+  );
+  const compressedXml = zlib.deflateRawSync(documentXml);
+  const localHeader = Buffer.alloc(30);
+  localHeader.writeUInt32LE(0x04034b50, 0);
+  localHeader.writeUInt16LE(20, 4);
+  localHeader.writeUInt16LE(0, 6);
+  localHeader.writeUInt16LE(8, 8);
+  localHeader.writeUInt32LE(compressedXml.length, 18);
+  localHeader.writeUInt32LE(documentXml.length, 22);
+  localHeader.writeUInt16LE(fileName.length, 26);
+  const localEntry = Buffer.concat([localHeader, fileName, compressedXml]);
+
+  const centralHeader = Buffer.alloc(46);
+  centralHeader.writeUInt32LE(0x02014b50, 0);
+  centralHeader.writeUInt16LE(20, 4);
+  centralHeader.writeUInt16LE(20, 6);
+  centralHeader.writeUInt16LE(0, 8);
+  centralHeader.writeUInt16LE(8, 10);
+  centralHeader.writeUInt32LE(compressedXml.length, 20);
+  centralHeader.writeUInt32LE(documentXml.length, 24);
+  centralHeader.writeUInt16LE(fileName.length, 28);
+  centralHeader.writeUInt32LE(0, 42);
+  const centralDirectory = Buffer.concat([centralHeader, fileName]);
+
+  const endRecord = Buffer.alloc(22);
+  endRecord.writeUInt32LE(0x06054b50, 0);
+  endRecord.writeUInt16LE(1, 8);
+  endRecord.writeUInt16LE(1, 10);
+  endRecord.writeUInt32LE(centralDirectory.length, 12);
+  endRecord.writeUInt32LE(localEntry.length, 16);
+  return Buffer.concat([localEntry, centralDirectory, endRecord]);
 }
 
 test('serves exam details without revealing correct answers', async (t) => {
@@ -205,4 +246,198 @@ test('does not grant teacher privileges for an incorrect setup key', async (t) =
 
   assert.equal(account.response.status, 403);
   assert.equal(account.payload.user, undefined);
+});
+
+test('routes visitors to a standalone login page and redirects signed-in users by role', async (t) => {
+  const { baseUrl } = await startTestServer(t, { adminSetupKey: 'teacher-secret' });
+  const root = await fetch(baseUrl, { redirect: 'manual' });
+  assert.equal(root.status, 302);
+  assert.equal(root.headers.get('location'), '/login');
+
+  const loginPage = await fetch(`${baseUrl}/login`);
+  assert.equal(loginPage.status, 200);
+  const loginHtml = await loginPage.text();
+  assert.match(loginHtml, /id="loginPageForm"/);
+  assert.doesNotMatch(loginHtml, /id="dashboardView"/);
+
+  const protectedHome = await fetch(`${baseUrl}/home`, { redirect: 'manual' });
+  assert.equal(protectedHome.status, 302);
+  assert.equal(protectedHome.headers.get('location'), '/login');
+
+  const student = await register(baseUrl);
+  const studentRoot = await fetch(baseUrl, {
+    redirect: 'manual',
+    headers: authHeaders(student.cookie)
+  });
+  assert.equal(studentRoot.headers.get('location'), '/home');
+  const studentTeacherPage = await fetch(`${baseUrl}/teacher`, {
+    redirect: 'manual',
+    headers: authHeaders(student.cookie)
+  });
+  assert.equal(studentTeacherPage.headers.get('location'), '/home');
+  const homePage = await fetch(`${baseUrl}/home`, { headers: authHeaders(student.cookie) });
+  assert.equal(homePage.status, 200);
+  const studentHtml = await homePage.text();
+  assert.match(studentHtml, /id="dashboardView"/);
+  assert.doesNotMatch(studentHtml, /id="createExamForm"/);
+  assert.doesNotMatch(studentHtml, /id="addQuestion"/);
+
+  const teacher = await register(baseUrl, {
+    name: 'Giáo viên',
+    email: 'teacher@example.com',
+    adminSetupKey: 'teacher-secret'
+  });
+  const teacherRoot = await fetch(baseUrl, {
+    redirect: 'manual',
+    headers: authHeaders(teacher.cookie)
+  });
+  assert.equal(teacherRoot.headers.get('location'), '/teacher');
+  const teacherHome = await fetch(`${baseUrl}/home`, {
+    redirect: 'manual',
+    headers: authHeaders(teacher.cookie)
+  });
+  assert.equal(teacherHome.headers.get('location'), '/teacher');
+  const teacherPage = await fetch(`${baseUrl}/teacher`, {
+    headers: authHeaders(teacher.cookie)
+  });
+  assert.equal(teacherPage.status, 200);
+  const teacherHtml = await teacherPage.text();
+  assert.match(teacherHtml, /Không gian giáo viên/);
+  assert.match(teacherHtml, /id="teacherExamFile"/);
+  assert.doesNotMatch(teacherHtml, /id="teacherAddQuestion"/);
+
+  const loginWhileSignedIn = await fetch(`${baseUrl}/login`, {
+    redirect: 'manual',
+    headers: authHeaders(teacher.cookie)
+  });
+  assert.equal(loginWhileSignedIn.headers.get('location'), '/teacher');
+});
+
+test('parses DOCX exam questions into an editable draft', async (t) => {
+  const { baseUrl } = await startTestServer(t, { adminSetupKey: 'teacher-secret' });
+  const teacher = await register(baseUrl, {
+    name: 'Giáo viên',
+    email: 'teacher@example.com',
+    adminSetupKey: 'teacher-secret'
+  });
+  const document = makeDocx([
+    'Tên đề: Kiểm tra nhập Word',
+    'Chủ đề: JavaScript',
+    'Thời gian: 20 phút',
+    'Mức độ: Nâng cao',
+    'Câu 1: Kết quả của 1 + 1?',
+    'A. 1',
+    'B. 2',
+    'Đáp án: B',
+    'Câu 2: Loại dữ liệu nào biểu diễn chuỗi?',
+    'A. String',
+    'B. Boolean',
+    'Đáp án: A'
+  ]);
+  const response = await fetch(`${baseUrl}/api/exams/parse`, {
+    method: 'POST',
+    headers: {
+      ...authHeaders(teacher.cookie),
+      'Content-Type': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+    },
+    body: document
+  });
+  const { exam } = await response.json();
+
+  assert.equal(response.status, 200);
+  assert.equal(exam.title, 'Kiểm tra nhập Word');
+  assert.equal(exam.durationMinutes, 20);
+  assert.equal(exam.difficulty, 'Nâng cao');
+  assert.equal(exam.questions.length, 2);
+  assert.equal(exam.questions[0].options[1].text, '2');
+  assert.equal(exam.questions[0].correctOptionIndex, 1);
+});
+
+test('exam settings control availability and enforce per-student attempt limits', async (t) => {
+  const { baseUrl } = await startTestServer(t, { adminSetupKey: 'teacher-secret' });
+  const teacher = await register(baseUrl, {
+    name: 'Giáo viên',
+    email: 'teacher@example.com',
+    adminSetupKey: 'teacher-secret'
+  });
+  const student = await register(baseUrl, { email: 'student@example.com' });
+  const examBody = {
+    title: 'Đề có giới hạn lượt',
+    category: 'JavaScript',
+    description: 'Đề kiểm tra các thiết lập làm bài.',
+    durationMinutes: 10,
+    difficulty: 'Cơ bản',
+    maxAttempts: 1,
+    shuffleQuestions: true,
+    shuffleOptions: true,
+    questions: [
+      { text: 'Câu hỏi giới hạn thứ nhất?', options: [{ text: 'Một' }, { text: 'Hai' }], correctOptionIndex: 0 },
+      { text: 'Câu hỏi giới hạn thứ hai?', options: [{ text: 'Ba' }, { text: 'Bốn' }], correctOptionIndex: 1 }
+    ]
+  };
+  const createResponse = await fetch(`${baseUrl}/api/exams`, {
+    method: 'POST',
+    headers: authHeaders(teacher.cookie, true),
+    body: JSON.stringify(examBody)
+  });
+  const exam = await createResponse.json();
+  assert.equal(createResponse.status, 201);
+  assert.equal(exam.maxAttempts, 1);
+  assert.equal(exam.shuffleQuestions, true);
+  assert.equal(exam.shuffleOptions, true);
+
+  const detailsResponse = await fetch(`${baseUrl}/api/exams/${exam.id}`, {
+    headers: authHeaders(student.cookie)
+  });
+  const details = await detailsResponse.json();
+  assert.equal(details.canAttempt, true);
+  const answers = Object.fromEntries(details.questions.map((question) => [question.id, question.options[0].id]));
+  const submit = () => fetch(`${baseUrl}/api/attempts`, {
+    method: 'POST',
+    headers: authHeaders(student.cookie, true),
+    body: JSON.stringify({ examId: exam.id, answers })
+  });
+  assert.equal((await submit()).status, 201);
+  const secondAttempt = await submit();
+  assert.equal(secondAttempt.status, 403);
+  assert.match((await secondAttempt.json()).error, /hết số lượt/);
+
+  const futureExam = await fetch(`${baseUrl}/api/exams`, {
+    method: 'POST',
+    headers: authHeaders(teacher.cookie, true),
+    body: JSON.stringify({
+      ...examBody,
+      title: 'Đề chưa mở',
+      startAt: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
+      endAt: new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString()
+    })
+  });
+  const scheduled = await futureExam.json();
+  assert.equal(futureExam.status, 201);
+  const scheduledDetails = await fetch(`${baseUrl}/api/exams/${scheduled.id}`, {
+    headers: authHeaders(student.cookie)
+  });
+  assert.equal((await scheduledDetails.json()).canAttempt, false);
+
+  const closedResponse = await fetch(`${baseUrl}/api/exams`, {
+    method: 'POST',
+    headers: authHeaders(teacher.cookie, true),
+    body: JSON.stringify({
+      ...examBody,
+      title: 'Đề đã đóng',
+      endAt: new Date(Date.now() - 60 * 1000).toISOString()
+    })
+  });
+  const closedExam = await closedResponse.json();
+  assert.equal(closedResponse.status, 201);
+  const closedDetails = await fetch(`${baseUrl}/api/exams/${closedExam.id}`, {
+    headers: authHeaders(student.cookie)
+  });
+  assert.equal((await closedDetails.json()).canAttempt, false);
+  const closedSubmission = await fetch(`${baseUrl}/api/attempts`, {
+    method: 'POST',
+    headers: authHeaders(student.cookie, true),
+    body: JSON.stringify({ examId: closedExam.id, answers })
+  });
+  assert.equal(closedSubmission.status, 403);
 });

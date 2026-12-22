@@ -7,7 +7,9 @@
 - Ba đề thi mẫu về JavaScript căn bản, DOM và Node.js.
 - Đăng ký, đăng nhập và đăng xuất tài khoản học viên.
 - Phân quyền học viên/giáo viên; học viên chỉ xem được lịch sử thi của mình.
-- Giáo viên tạo đề trắc nghiệm, thêm câu hỏi/lựa chọn và xóa đề.
+- Giáo viên nhập đề từ DOCX/TXT, rà soát bản xem trước, cấu hình đề và xóa đề.
+- Giáo viên nhập đề từ DOCX/TXT theo mẫu, rà soát nội dung và chỉnh đáp án trước khi lưu.
+- Cài đặt đề: thời lượng, lịch mở/đóng, số lượt làm tối đa, trộn câu hỏi và trộn lựa chọn.
 - Tìm kiếm, lọc đề theo chủ đề.
 - Đồng hồ đếm ngược, điều hướng câu hỏi và đánh dấu tiến độ.
 - Chấm điểm phía máy chủ, xem đáp án sau khi nộp và tự động nộp khi hết giờ.
@@ -22,7 +24,7 @@ Cần Node.js 20 trở lên. Ứng dụng không cần cài package bên ngoài.
 npm start
 ```
 
-Mở [http://localhost:3000](http://localhost:3000). Để dùng cổng khác, thiết lập biến môi trường `PORT`.
+Mở [http://localhost:3000](http://localhost:3000). Trang chủ tự chuyển người chưa đăng nhập đến trang `/login`; học viên đăng nhập sẽ đến `/home`, giáo viên đăng nhập sẽ đến `/teacher`. Để dùng cổng khác, thiết lập biến môi trường `PORT`.
 
 ### Tạo tài khoản giáo viên
 
@@ -36,6 +38,10 @@ npm start
 ```
 
 Sau đó chọn **Tạo tài khoản** và nhập mã này vào trường **Mã mở quyền giáo viên**. Không chia sẻ mã này cho học viên. Khi không cần tạo thêm tài khoản giáo viên, hãy xóa biến môi trường hoặc đổi mã. Trong môi trường triển khai HTTPS, đặt `NODE_ENV=production` để cookie phiên có thuộc tính `Secure`.
+
+### Nhập đề từ DOCX/TXT
+
+Trong trang `/teacher`, chọn tệp DOCX hoặc TXT theo định dạng ở [tệp mẫu](./public/exam-template.txt). Mỗi câu phải bắt đầu bằng `Câu 1: nội dung câu hỏi`, mỗi lựa chọn ở một dòng theo dạng `A. Nội dung`, và đáp án đúng ghi thành `Đáp án: B`. Có thể khai báo `Tên đề`, `Chủ đề`, `Mô tả`, `Thời gian` và `Mức độ` ở đầu tệp. Câu hỏi và đáp án được giữ theo tệp, hiển thị dưới dạng chỉ xem; giáo viên có thể chỉnh thông tin và cài đặt đề trước khi lưu. Muốn sửa câu hỏi, hãy cập nhật tệp nguồn rồi nhập lại. Giới hạn tệp tải lên là 8 MB.
 
 ## Chạy kiểm thử
 
@@ -51,8 +57,15 @@ npm test
 - `POST /api/auth/login` và `POST /api/auth/logout` — đăng nhập và đăng xuất bằng cookie phiên HTTP-only.
 - `GET /api/auth/me` — thông tin tài khoản hiện tại.
 - `POST /api/exams` và `DELETE /api/exams/:id` — tạo/xóa đề; chỉ giáo viên được phép.
+- `POST /api/exams/parse` — phân tích DOCX/TXT thành bản nháp; chỉ giáo viên được phép.
 - `POST /api/attempts` — chấm và lưu kết quả cho tài khoản đang đăng nhập; body gồm `examId`, `answers`.
 - `GET /api/attempts` — lịch sử của học viên đang đăng nhập; giáo viên có thể xem toàn bộ.
+
+## Các trang
+
+- `/login` — trang đăng nhập và đăng ký riêng.
+- `/home` — không gian làm bài và lịch sử của học viên.
+- `/teacher` — bảng điều khiển giáo viên, quản lý đề và xem kết quả học viên. Trang được bảo vệ ở máy chủ; học viên không thể truy cập.
 
 Dữ liệu câu hỏi ban đầu nằm trong `data/exams.json`; tài khoản, đề mới và kết quả thi lần lượt lưu tại `data/users.json`, `data/exams.json` và `data/attempts.json`. Phiên đăng nhập được lưu trong bộ nhớ máy chủ và cần đăng nhập lại sau khi khởi động lại ứng dụng.
 

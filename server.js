@@ -2,6 +2,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const http = require('node:http');
 const crypto = require('node:crypto');
+const zlib = require('node:zlib');
 const { promisify } = require('node:util');
 
 const ROOT = __dirname;
@@ -10,6 +11,7 @@ const DEFAULT_PUBLIC_DIR = path.join(ROOT, 'public');
 const COOKIE_NAME = 'scriptlab_session';
 const SESSION_TTL_SECONDS = 7 * 24 * 60 * 60;
 const MAX_BODY_BYTES = 1024 * 1024;
+const MAX_DOCUMENT_BYTES = 8 * 1024 * 1024;
 const scrypt = promisify(crypto.scrypt);
 const MIME_TYPES = {
   '.css': 'text/css; charset=utf-8',
@@ -60,8 +62,197 @@ function readJsonBody(request) {
   });
 }
 
+function readRawBody(request, maximumBytes = MAX_DOCUMENT_BYTES) {
+  return new Promise((resolve, reject) => {
+    let size = 0;
+    const chunks = [];
+    let tooLarge = false;
+
+    request.on('data', (chunk) => {
+      size += chunk.length;
+      if (size > maximumBytes) {
+        tooLarge = true;
+        reject(Object.assign(new Error('Tệp tải lên vượt quá dung lượng 8 MB.'), { statusCode: 413 }));
+        return;
+      }
+      chunks.push(chunk);
+    });
+
+    request.on('end', () => {
+      if (!tooLarge) resolve(Buffer.concat(chunks));
+    });
+
+    request.on('error', reject);
+  });
+}
+
 function isRecord(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function decodeXmlText(value) {
+  return value
+    .replace(/&#x([0-9a-f]+);/gi, (_, code) => String.fromCodePoint(parseInt(code, 16)))
+    .replace(/&#(\d+);/g, (_, code) => String.fromCodePoint(Number(code)))
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&amp;/g, '&');
+}
+
+function extractDocxParagraphs(buffer) {
+  let endOffset = -1;
+  const searchStart = Math.max(0, buffer.length - 65557);
+  for (let offset = buffer.length - 22; offset >= searchStart; offset -= 1) {
+    if (buffer.readUInt32LE(offset) === 0x06054b50) {
+      endOffset = offset;
+      break;
+    }
+  }
+  if (endOffset < 0) throw new Error('Tệp DOCX không có cấu trúc ZIP hợp lệ.');
+
+  const entryCount = buffer.readUInt16LE(endOffset + 10);
+  let centralOffset = buffer.readUInt32LE(endOffset + 16);
+  let documentXml = null;
+  for (let entryIndex = 0; entryIndex < entryCount; entryIndex += 1) {
+    if (centralOffset + 46 > buffer.length || buffer.readUInt32LE(centralOffset) !== 0x02014b50) {
+      throw new Error('Danh sách nội dung trong tệp DOCX không hợp lệ.');
+    }
+    const compressionMethod = buffer.readUInt16LE(centralOffset + 10);
+    const compressedSize = buffer.readUInt32LE(centralOffset + 20);
+    const uncompressedSize = buffer.readUInt32LE(centralOffset + 24);
+    const nameLength = buffer.readUInt16LE(centralOffset + 28);
+    const extraLength = buffer.readUInt16LE(centralOffset + 30);
+    const commentLength = buffer.readUInt16LE(centralOffset + 32);
+    const localHeaderOffset = buffer.readUInt32LE(centralOffset + 42);
+    const entryName = buffer.toString('utf8', centralOffset + 46, centralOffset + 46 + nameLength);
+
+    if (entryName === 'word/document.xml') {
+      if (uncompressedSize > MAX_DOCUMENT_BYTES || localHeaderOffset + 30 > buffer.length
+        || buffer.readUInt32LE(localHeaderOffset) !== 0x04034b50) {
+        throw new Error('Nội dung chính trong tệp DOCX không hợp lệ.');
+      }
+      const localNameLength = buffer.readUInt16LE(localHeaderOffset + 26);
+      const localExtraLength = buffer.readUInt16LE(localHeaderOffset + 28);
+      const dataOffset = localHeaderOffset + 30 + localNameLength + localExtraLength;
+      const compressedEnd = dataOffset + compressedSize;
+      if (compressedEnd > buffer.length) throw new Error('Tệp DOCX bị thiếu dữ liệu.');
+      const compressedData = buffer.subarray(dataOffset, compressedEnd);
+      if (compressionMethod === 0) documentXml = compressedData;
+      else if (compressionMethod === 8) {
+        documentXml = zlib.inflateRawSync(compressedData, { maxOutputLength: MAX_DOCUMENT_BYTES });
+      } else {
+        throw new Error('Tệp DOCX sử dụng kiểu nén không được hỗ trợ.');
+      }
+      if (documentXml.length !== uncompressedSize) throw new Error('Không thể giải nén nội dung tệp DOCX.');
+      break;
+    }
+    centralOffset += 46 + nameLength + extraLength + commentLength;
+  }
+
+  if (!documentXml) throw new Error('Không tìm thấy nội dung văn bản trong tệp DOCX.');
+  const xml = documentXml.toString('utf8');
+  return [...xml.matchAll(/<w:p(?:\s[^>]*)?>([\s\S]*?)<\/w:p>/g)]
+    .map((paragraph) => [...paragraph[1].matchAll(/<w:t(?:\s[^>]*)?>([\s\S]*?)<\/w:t>/g)]
+      .map((text) => decodeXmlText(text[1]))
+      .join('')
+      .trim())
+    .filter(Boolean);
+}
+
+function parseExamText(text) {
+  const paragraphs = text.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+  const exam = {
+    title: 'Đề thi nhập từ tệp',
+    category: 'JavaScript',
+    description: '',
+    durationMinutes: 15,
+    difficulty: 'Cơ bản',
+    questions: []
+  };
+  let currentQuestion = null;
+
+  for (const paragraph of paragraphs) {
+    let match = paragraph.match(/^(?:Tên đề(?: thi)?|Tiêu đề|Title)\s*:\s*(.+)$/i);
+    if (match) {
+      exam.title = match[1].trim();
+      continue;
+    }
+    match = paragraph.match(/^(?:Chủ đề|Chủ điểm|Category)\s*:\s*(.+)$/i);
+    if (match) {
+      exam.category = match[1].trim();
+      continue;
+    }
+    match = paragraph.match(/^(?:Mô tả|Description)\s*:\s*(.+)$/i);
+    if (match) {
+      exam.description = match[1].trim();
+      continue;
+    }
+    match = paragraph.match(/^(?:Thời gian|Thời lượng|Duration)\s*:\s*(\d+)\s*(?:phút|minutes?)?$/i);
+    if (match) {
+      exam.durationMinutes = Number(match[1]);
+      continue;
+    }
+    match = paragraph.match(/^(?:Mức độ|Độ khó|Difficulty)\s*:\s*(.+)$/i);
+    if (match) {
+      const difficulty = match[1].trim().toLocaleLowerCase('vi');
+      exam.difficulty = difficulty.includes('nâng') || difficulty.includes('advanced')
+        ? 'Nâng cao'
+        : difficulty.includes('trung') || difficulty.includes('medium')
+          ? 'Trung bình'
+          : 'Cơ bản';
+      continue;
+    }
+    match = paragraph.match(/^(?:Câu|Cau|Question|Q)\s*\d+\s*[.:)\-]\s*(.+)$/i);
+    if (match) {
+      currentQuestion = { text: match[1].trim(), options: [], correctOptionIndex: -1 };
+      exam.questions.push(currentQuestion);
+      continue;
+    }
+    match = paragraph.match(/^(?:Đáp án(?: đúng)?|Dap an(?: dung)?|Correct answer|Answer)\s*:\s*([A-F])\s*$/i);
+    if (match && currentQuestion) {
+      currentQuestion.correctOptionIndex = match[1].toUpperCase().charCodeAt(0) - 65;
+      continue;
+    }
+    match = paragraph.match(/^([A-F])\s*[.)\-:]\s*(.+)$/i);
+    if (match && currentQuestion) {
+      currentQuestion.options.push({ text: match[2].trim() });
+    } else if (currentQuestion && currentQuestion.options.length === 0) {
+      currentQuestion.text = `${currentQuestion.text} ${paragraph}`.trim();
+    } else if (currentQuestion && currentQuestion.options.length > 0) {
+      const lastOption = currentQuestion.options[currentQuestion.options.length - 1];
+      lastOption.text = `${lastOption.text} ${paragraph}`.trim();
+    }
+  }
+
+  if (!exam.questions.length) {
+    throw new Error('Không tìm thấy câu hỏi. Dùng dòng “Câu 1: nội dung câu hỏi” để bắt đầu mỗi câu.');
+  }
+  if (exam.questions.length < 2) throw new Error('Đề cần có ít nhất 2 câu hỏi.');
+  for (const [index, question] of exam.questions.entries()) {
+    if (question.options.length < 2) throw new Error(`Câu ${index + 1} cần có ít nhất 2 lựa chọn dạng A. ..., B. ...`);
+    if (question.options.length > 6) throw new Error(`Câu ${index + 1} có quá 6 lựa chọn.`);
+    if (question.correctOptionIndex < 0 || question.correctOptionIndex >= question.options.length) {
+      throw new Error(`Thiếu hoặc sai dòng “Đáp án: A” cho câu ${index + 1}.`);
+    }
+  }
+  const validationError = validateExam(exam);
+  if (validationError) throw new Error(validationError);
+  return exam;
+}
+
+function parseExamDocument(buffer, contentType) {
+  const normalizedType = contentType.split(';')[0].trim().toLowerCase();
+  let text;
+  if (normalizedType === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document') {
+    text = extractDocxParagraphs(buffer).join('\n');
+  } else if (normalizedType === 'text/plain') {
+    text = buffer.toString('utf8');
+  } else {
+    throw Object.assign(new Error('Chỉ hỗ trợ tệp DOCX hoặc TXT.'), { statusCode: 415 });
+  }
+  return parseExamText(text);
 }
 
 function publicUser(user) {
@@ -144,9 +335,82 @@ function createServer(options = {}) {
     return `${COOKIE_NAME}=${encodeURIComponent(token)}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${SESSION_TTL_SECONDS}${secure}`;
   }
 
+  function getExamAccess(exam, user) {
+    const now = Date.now();
+    const attemptsUsed = user
+      ? attempts.filter((attempt) => attempt.userId === user.id && attempt.examId === exam.id).length
+      : 0;
+    const maxAttempts = Number.isInteger(exam.maxAttempts) ? exam.maxAttempts : 0;
+    if (exam.startAt && Date.parse(exam.startAt) > now) {
+      return { attemptsUsed, canAttempt: false, availabilityMessage: 'Đề thi chưa mở.' };
+    }
+    if (exam.endAt && Date.parse(exam.endAt) < now) {
+      return { attemptsUsed, canAttempt: false, availabilityMessage: 'Đề thi đã đóng.' };
+    }
+    if (user?.role !== 'admin' && maxAttempts > 0 && attemptsUsed >= maxAttempts) {
+      return { attemptsUsed, canAttempt: false, availabilityMessage: 'Bạn đã làm hết số lượt cho phép.' };
+    }
+    return {
+      attemptsUsed,
+      canAttempt: true,
+      availabilityMessage: ''
+    };
+  }
+
   async function handleRequest(request, response) {
     const url = new URL(request.url, 'http://localhost');
-    const pathname = url.pathname;
+    let pathname = url.pathname;
+    const user = userFromRequest(request);
+    const roleHome = (account) => account?.role === 'admin' ? '/teacher' : '/home';
+
+    if (request.method === 'GET' && pathname === '/') {
+      response.writeHead(302, { Location: user ? roleHome(user) : '/login' });
+      return response.end();
+    }
+
+    if (request.method === 'GET' && pathname === '/login') {
+      if (user) {
+        response.writeHead(302, { Location: roleHome(user) });
+        return response.end();
+      }
+      pathname = '/login.html';
+    }
+
+    if (request.method === 'GET' && pathname === '/home') {
+      if (!user) {
+        response.writeHead(302, { Location: '/login' });
+        return response.end();
+      }
+      if (user.role === 'admin') {
+        response.writeHead(302, { Location: '/teacher' });
+        return response.end();
+      }
+      pathname = '/index.html';
+    }
+
+    if (request.method === 'GET' && pathname === '/index.html') {
+      if (!user) {
+        response.writeHead(302, { Location: '/login' });
+        return response.end();
+      }
+      if (user.role === 'admin') {
+        response.writeHead(302, { Location: '/teacher' });
+        return response.end();
+      }
+    }
+
+    if (request.method === 'GET' && pathname === '/teacher') {
+      if (!user || user.role !== 'admin') {
+        response.writeHead(302, { Location: user ? '/home' : '/login' });
+        return response.end();
+      }
+      pathname = '/teacher.html';
+    }
+
+    if (request.method === 'GET' && pathname === '/teacher.html' && (!user || user.role !== 'admin')) {
+      response.writeHead(302, { Location: user ? '/home' : '/login' });
+      return response.end();
+    }
 
     if (request.method === 'GET' && pathname === '/api/auth/me') {
       const user = userFromRequest(request);
@@ -225,16 +489,39 @@ function createServer(options = {}) {
     }
 
     if (request.method === 'GET' && pathname === '/api/exams') {
+      const currentUser = userFromRequest(request);
       return sendJson(response, 200, exams.map((exam) => ({
-        id: exam.id,
-        title: exam.title,
-        category: exam.category,
-        description: exam.description,
-        durationMinutes: exam.durationMinutes,
-        difficulty: exam.difficulty,
-        questionCount: exam.questions.length,
-        createdBy: exam.createdBy || null
-      })));
+          id: exam.id,
+          title: exam.title,
+          category: exam.category,
+          description: exam.description,
+          durationMinutes: exam.durationMinutes,
+          difficulty: exam.difficulty,
+          questionCount: exam.questions.length,
+          createdBy: exam.createdBy || null,
+          maxAttempts: Number.isInteger(exam.maxAttempts) ? exam.maxAttempts : 0,
+          startAt: exam.startAt || null,
+          endAt: exam.endAt || null,
+          shuffleQuestions: exam.shuffleQuestions === true,
+          shuffleOptions: exam.shuffleOptions === true,
+          ...getExamAccess(exam, currentUser)
+        })));
+    }
+
+    if (request.method === 'POST' && pathname === '/api/exams/parse') {
+      const user = requireAdmin(request, response);
+      if (!user) return;
+      const contentType = request.headers['content-type'] || '';
+      try {
+        const document = await readRawBody(request);
+        return sendJson(response, 200, { exam: parseExamDocument(document, contentType) });
+      } catch (error) {
+        if (error.statusCode) return sendJson(response, error.statusCode, { error: error.message });
+        if ((error.code && error.code.startsWith('Z_')) || error instanceof RangeError) {
+          return sendJson(response, 400, { error: 'Không thể đọc nội dung tệp DOCX. Hãy lưu lại thành tệp DOCX hợp lệ rồi thử lại.' });
+        }
+        return sendJson(response, 400, { error: error.message });
+      }
     }
 
     const examMatch = pathname.match(/^\/api\/exams\/([^/]+)$/);
@@ -248,8 +535,15 @@ function createServer(options = {}) {
       const exam = exams.find((item) => item.id === examId);
       if (!exam) return sendJson(response, 404, { error: 'Không tìm thấy đề thi.' });
       const { questions, ...details } = exam;
+      const access = getExamAccess(exam, userFromRequest(request));
       return sendJson(response, 200, {
         ...details,
+        maxAttempts: Number.isInteger(exam.maxAttempts) ? exam.maxAttempts : 0,
+        startAt: exam.startAt || null,
+        endAt: exam.endAt || null,
+        shuffleQuestions: exam.shuffleQuestions === true,
+        shuffleOptions: exam.shuffleOptions === true,
+        ...access,
         questions: questions.map(({ correctOptionId, ...question }) => question)
       });
     }
@@ -267,6 +561,11 @@ function createServer(options = {}) {
         description: body.description.trim(),
         durationMinutes: body.durationMinutes,
         difficulty: body.difficulty,
+        maxAttempts: Number.isInteger(body.maxAttempts) ? body.maxAttempts : 0,
+        startAt: body.startAt ? new Date(body.startAt).toISOString() : null,
+        endAt: body.endAt ? new Date(body.endAt).toISOString() : null,
+        shuffleQuestions: body.shuffleQuestions === true,
+        shuffleOptions: body.shuffleOptions === true,
         createdBy: user.id,
         questions: body.questions.map((question) => ({
           id: crypto.randomUUID(),
@@ -288,6 +587,11 @@ function createServer(options = {}) {
         durationMinutes: exam.durationMinutes,
         difficulty: exam.difficulty,
         questionCount: exam.questions.length,
+        maxAttempts: exam.maxAttempts,
+        startAt: exam.startAt,
+        endAt: exam.endAt,
+        shuffleQuestions: exam.shuffleQuestions,
+        shuffleOptions: exam.shuffleOptions,
         createdBy: exam.createdBy
       });
     }
@@ -324,6 +628,10 @@ function createServer(options = {}) {
       if (!isRecord(body)) return sendJson(response, 400, { error: 'Thông tin bài thi không hợp lệ.' });
       const exam = exams.find((item) => item.id === body.examId);
       if (!exam) return sendJson(response, 404, { error: 'Không tìm thấy đề thi.' });
+      const examAccess = getExamAccess(exam, user);
+      if (!examAccess.canAttempt) {
+        return sendJson(response, 403, { error: examAccess.availabilityMessage });
+      }
       if (!body.answers || !isRecord(body.answers)) {
         return sendJson(response, 400, { error: 'Danh sách câu trả lời không hợp lệ.' });
       }
@@ -416,6 +724,19 @@ function validateExam(body) {
   }
   if (!Number.isInteger(body.durationMinutes) || body.durationMinutes < 1 || body.durationMinutes > 180) {
     return 'Thời lượng phải từ 1 đến 180 phút.';
+  }
+  if (body.maxAttempts !== undefined
+    && (!Number.isInteger(body.maxAttempts) || body.maxAttempts < 0 || body.maxAttempts > 20)) {
+    return 'Số lượt làm phải từ 0 đến 20; nhập 0 nếu không giới hạn.';
+  }
+  for (const [label, value] of [['giờ mở đề', body.startAt], ['giờ đóng đề', body.endAt]]) {
+    if (value !== undefined && value !== null && value !== ''
+      && (typeof value !== 'string' || !Number.isFinite(Date.parse(value)))) {
+      return `Thời điểm ${label} không hợp lệ.`;
+    }
+  }
+  if (body.startAt && body.endAt && Date.parse(body.endAt) <= Date.parse(body.startAt)) {
+    return 'Giờ đóng đề phải sau giờ mở đề.';
   }
   if (!['Cơ bản', 'Trung bình', 'Nâng cao'].includes(body.difficulty)) {
     return 'Vui lòng chọn mức độ hợp lệ.';

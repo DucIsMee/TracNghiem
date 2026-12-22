@@ -16,13 +16,11 @@ const views = {
   dashboard: document.querySelector('#dashboardView'),
   exams: document.querySelector('#examsView'),
   results: document.querySelector('#resultsView'),
-  admin: document.querySelector('#adminView'),
   exam: document.querySelector('#examView'),
   result: document.querySelector('#resultView')
 };
 
 const categories = ['Tất cả', 'JavaScript', 'Web', 'Node.js'];
-const optionLetters = ['A', 'B', 'C', 'D', 'E', 'F'];
 let toastTimeout;
 
 async function api(path, options = {}) {
@@ -52,7 +50,6 @@ function setView(viewName) {
     dashboard: 'Tổng quan',
     exams: 'Danh sách đề',
     results: 'Lịch sử thi',
-    admin: 'Quản lý đề',
     exam: 'Đang làm bài',
     result: 'Kết quả bài thi'
   };
@@ -74,14 +71,19 @@ function escapeHtml(value) {
 
 function createExamCard(exam) {
   const mark = examMark(exam.category);
+  const unavailable = exam.canAttempt === false;
+  const remainingAttempts = exam.maxAttempts
+    ? Math.max(0, exam.maxAttempts - (exam.attemptsUsed || 0))
+    : null;
   const card = document.createElement('article');
   card.className = 'exam-card';
   card.innerHTML = `
     <div class="exam-card-top"><span class="category-mark ${mark.className}">${mark.label}</span><span class="difficulty">${escapeHtml(exam.difficulty)}</span></div>
     <h3>${escapeHtml(exam.title)}</h3>
     <p>${escapeHtml(exam.description)}</p>
-    <div class="exam-card-meta"><span><i>◷</i> ${exam.durationMinutes} phút</span><span><i>▤</i> ${exam.questionCount} câu hỏi</span></div>
-    <button class="button button-outline start-exam">Bắt đầu làm bài <span>→</span></button>
+    <div class="exam-card-meta"><span><i>◷</i> ${exam.durationMinutes} phút</span><span><i>▤</i> ${exam.questionCount} câu hỏi</span>${remainingAttempts !== null ? `<span><i>↻</i> ${remainingAttempts} lượt còn lại</span>` : ''}</div>
+    ${unavailable ? `<p class="exam-unavailable">${escapeHtml(exam.availabilityMessage || 'Đề thi hiện không khả dụng.')}</p>` : ''}
+    <button class="button button-outline start-exam" ${unavailable ? 'disabled' : ''}>${unavailable ? 'Chưa thể làm bài' : 'Bắt đầu làm bài'} <span>→</span></button>
   `;
   card.querySelector('.start-exam').addEventListener('click', () => openStartDialog(exam));
   return card;
@@ -121,18 +123,15 @@ function renderFilters() {
 function renderAccount() {
   const accountButton = document.querySelector('#accountButton');
   const logoutButton = document.querySelector('#logoutButton');
-  const adminNav = document.querySelector('#adminNav');
   if (!state.currentUser) {
     accountButton.textContent = 'Đăng nhập';
     accountButton.title = 'Đăng nhập / tạo tài khoản';
     logoutButton.classList.add('hidden');
-    adminNav.classList.add('hidden');
     return;
   }
   accountButton.textContent = state.currentUser.name;
   accountButton.title = `${state.currentUser.email} · ${state.currentUser.role === 'admin' ? 'Giáo viên' : 'Học viên'}`;
   logoutButton.classList.remove('hidden');
-  adminNav.classList.toggle('hidden', state.currentUser.role !== 'admin');
 }
 
 function renderStats() {
@@ -166,20 +165,6 @@ function renderResults() {
   document.querySelector('#emptyResults').classList.toggle('hidden', state.attempts.length > 0);
 }
 
-function renderAdminExams() {
-  const container = document.querySelector('#adminExamList');
-  container.replaceChildren(...state.exams.map((exam) => {
-    const row = document.createElement('article');
-    row.className = 'admin-exam-row';
-    row.innerHTML = `
-      <div class="admin-exam-info"><strong>${escapeHtml(exam.title)}</strong><span>${escapeHtml(exam.category)} · ${exam.questionCount} câu · ${exam.durationMinutes} phút</span></div>
-      <button class="delete-exam-button" aria-label="Xóa đề ${escapeHtml(exam.title)}">Xóa đề</button>
-    `;
-    row.querySelector('.delete-exam-button').addEventListener('click', () => deleteExam(exam));
-    return row;
-  }));
-}
-
 function openAuthDialog(mode = 'login') {
   setAuthMode(mode);
   document.querySelector('#authDialog').showModal();
@@ -199,6 +184,10 @@ function setAuthMode(mode) {
 }
 
 async function afterAuthentication(user) {
+  if (user.role === 'admin') {
+    window.location.replace('/teacher');
+    return;
+  }
   state.currentUser = user;
   renderAccount();
   await loadAttempts();
@@ -232,10 +221,28 @@ function openStartDialog(exam) {
 async function startExam(exam) {
   try {
     state.activeExam = await api(`/api/exams/${encodeURIComponent(exam.id)}`);
+    if (!state.activeExam.canAttempt) {
+      showToast(state.activeExam.availabilityMessage || 'Bạn chưa thể làm đề thi này.');
+      state.activeExam = null;
+      return;
+    }
+    if (state.activeExam.shuffleQuestions) {
+      state.activeExam.questions = shuffle(state.activeExam.questions);
+    }
+    if (state.activeExam.shuffleOptions) {
+      state.activeExam.questions = state.activeExam.questions.map((question) => ({
+        ...question,
+        options: shuffle(question.options)
+      }));
+    }
     state.answers = {};
     state.currentQuestion = 0;
     state.submitting = false;
     state.remainingSeconds = state.activeExam.durationMinutes * 60;
+    if (state.activeExam.endAt) {
+      const secondsUntilClose = Math.max(0, Math.floor((Date.parse(state.activeExam.endAt) - Date.now()) / 1000));
+      state.remainingSeconds = Math.min(state.remainingSeconds, secondsUntilClose);
+    }
     document.querySelector('#activeExamTitle').textContent = state.activeExam.title;
     setView('exam');
     renderQuestion();
@@ -243,12 +250,22 @@ async function startExam(exam) {
     clearInterval(state.timer);
     state.timer = setInterval(() => {
       state.remainingSeconds -= 1;
+      if (state.remainingSeconds <= 0) state.remainingSeconds = 0;
       updateTimer();
       if (state.remainingSeconds <= 0) submitExam(true);
     }, 1000);
   } catch (error) {
     showToast(error.message);
   }
+}
+
+function shuffle(items) {
+  const shuffledItems = [...items];
+  for (let index = shuffledItems.length - 1; index > 0; index -= 1) {
+    const swapIndex = Math.floor(Math.random() * (index + 1));
+    [shuffledItems[index], shuffledItems[swapIndex]] = [shuffledItems[swapIndex], shuffledItems[index]];
+  }
+  return shuffledItems;
 }
 
 function renderQuestion() {
@@ -316,6 +333,15 @@ async function submitExam(timeExpired = false) {
       body: JSON.stringify({ examId: state.activeExam.id, answers: state.answers })
     });
     state.attempts.unshift(result);
+    const examSummary = state.exams.find((exam) => exam.id === result.examId);
+    if (examSummary) {
+      examSummary.attemptsUsed = (examSummary.attemptsUsed || 0) + 1;
+      if (examSummary.maxAttempts && examSummary.attemptsUsed >= examSummary.maxAttempts) {
+        examSummary.canAttempt = false;
+        examSummary.availabilityMessage = 'Bạn đã làm hết số lượt cho phép.';
+      }
+    }
+    renderExams();
     renderStats();
     renderResults();
     renderResult(result, timeExpired);
@@ -323,8 +349,10 @@ async function submitExam(timeExpired = false) {
   } catch (error) {
     showToast(error.message);
     state.submitting = false;
+    if (state.remainingSeconds <= 0) return;
     state.timer = setInterval(() => {
       state.remainingSeconds -= 1;
+      if (state.remainingSeconds <= 0) state.remainingSeconds = 0;
       updateTimer();
       if (state.remainingSeconds <= 0) submitExam(true);
     }, 1000);
@@ -346,7 +374,8 @@ function renderResult(result, timeExpired) {
   document.querySelector('#resultDetails').textContent = `Bạn trả lời đúng ${result.correctCount} trên ${result.totalQuestions} câu hỏi.`;
   const examQuestions = state.activeExam.questions;
   document.querySelector('#reviewList').replaceChildren(...result.review.map((answer, index) => {
-    const question = examQuestions[index];
+    const question = examQuestions.find((item) => item.id === answer.questionId);
+    if (!question) throw new Error(`Không tìm thấy câu hỏi ${answer.questionId} trong đề thi.`);
     const selectedOption = question.options.find((option) => option.id === answer.selectedOptionId);
     const correctOption = question.options.find((option) => option.id === answer.correctOptionId);
     const card = document.createElement('article');
@@ -359,106 +388,10 @@ function renderResult(result, timeExpired) {
   }));
 }
 
-function createOptionEditor(optionIndex, questionIndex) {
-  const option = document.createElement('div');
-  option.className = 'editor-option-row';
-  option.innerHTML = `
-    <span class="editor-option-letter">${optionLetters[optionIndex]}</span>
-    <input class="editor-option-input" type="text" maxlength="200" placeholder="Nội dung lựa chọn ${optionLetters[optionIndex]}" required>
-    <button class="remove-option-button" type="button" aria-label="Xóa lựa chọn ${optionLetters[optionIndex]}">×</button>
-  `;
-  option.querySelector('.remove-option-button').addEventListener('click', () => {
-    const options = option.closest('.editor-options');
-    if (options.children.length <= 2) return showToast('Mỗi câu hỏi cần ít nhất 2 lựa chọn.');
-    option.remove();
-    const card = option.closest('.question-editor-card');
-    refreshQuestionEditor([...document.querySelectorAll('.question-editor-card')].indexOf(card));
-  });
-  return option;
-}
-
-function createQuestionEditor(questionIndex) {
-  const card = document.createElement('article');
-  card.className = 'question-editor-card';
-  card.innerHTML = `
-    <div class="editor-question-heading"><strong>Câu hỏi ${questionIndex + 1}</strong><button class="remove-question-button" type="button">Xóa câu</button></div>
-    <label>Nội dung câu hỏi<textarea class="editor-question-text" minlength="5" maxlength="500" rows="2" placeholder="Nhập nội dung câu hỏi" required></textarea></label>
-    <div class="editor-options"></div>
-    <div class="editor-question-footer"><button class="add-option-button" type="button">＋ Thêm lựa chọn</button><label>Đáp án đúng<select class="correct-option-select"></select></label></div>
-  `;
-  const options = card.querySelector('.editor-options');
-  options.append(createOptionEditor(0, questionIndex), createOptionEditor(1, questionIndex));
-  card.querySelector('.remove-question-button').addEventListener('click', () => {
-    if (document.querySelectorAll('.question-editor-card').length <= 2) return showToast('Đề thi cần ít nhất 2 câu hỏi.');
-    card.remove();
-    renumberQuestionEditors();
-  });
-  card.querySelector('.add-option-button').addEventListener('click', () => {
-    if (options.children.length >= 6) return showToast('Mỗi câu hỏi có tối đa 6 lựa chọn.');
-    options.append(createOptionEditor(options.children.length, questionIndex));
-    refreshQuestionEditor([...document.querySelectorAll('.question-editor-card')].indexOf(card));
-  });
-  refreshQuestionEditor(questionIndex);
-  return card;
-}
-
-function refreshQuestionEditor(questionIndex) {
-  const cards = [...document.querySelectorAll('.question-editor-card')];
-  const card = cards[questionIndex];
-  if (!card) return;
-  const select = card.querySelector('.correct-option-select');
-  const previous = select.value;
-  const options = [...card.querySelectorAll('.editor-option-input')];
-  options.forEach((input, index) => {
-    input.placeholder = `Nội dung lựa chọn ${optionLetters[index]}`;
-    input.closest('.editor-option-row').querySelector('.editor-option-letter').textContent = optionLetters[index];
-  });
-  select.replaceChildren(...options.map((_, index) => {
-    const option = document.createElement('option');
-    option.value = String(index);
-    option.textContent = `Lựa chọn ${optionLetters[index]}`;
-    return option;
-  }));
-  if (previous && Number(previous) < options.length) select.value = previous;
-}
-
-function renumberQuestionEditors() {
-  const editor = document.querySelector('#questionEditor');
-  const cards = [...editor.querySelectorAll('.question-editor-card')];
-  cards.forEach((card, index) => {
-    card.querySelector('.editor-question-heading strong').textContent = `Câu hỏi ${index + 1}`;
-    refreshQuestionEditor(index);
-  });
-  document.querySelector('#editorQuestionCount').textContent = cards.length;
-}
-
-function resetQuestionEditor() {
-  const editor = document.querySelector('#questionEditor');
-  editor.replaceChildren(createQuestionEditor(0), createQuestionEditor(1));
-  renumberQuestionEditors();
-}
-
-async function deleteExam(exam) {
-  if (!window.confirm(`Xóa đề "${exam.title}"? Các kết quả đã lưu vẫn được giữ lại.`)) return;
-  try {
-    await api(`/api/exams/${encodeURIComponent(exam.id)}`, { method: 'DELETE' });
-    state.exams = state.exams.filter((item) => item.id !== exam.id);
-    renderExams();
-    renderAdminExams();
-    showToast('Đã xóa đề thi.');
-  } catch (error) {
-    showToast(error.message);
-  }
-}
-
 document.querySelectorAll('[data-view-link]').forEach((button) => {
   button.addEventListener('click', (event) => {
     event.preventDefault();
     const view = button.dataset.viewLink;
-    if (view === 'admin') {
-      if (state.currentUser?.role !== 'admin') return showToast('Chức năng này chỉ dành cho giáo viên.');
-      renderAdminExams();
-    }
     if (view === 'results') renderResults();
     setView(view);
   });
@@ -503,14 +436,7 @@ document.querySelector('#logoutButton').addEventListener('click', async () => {
   try {
     await api('/api/auth/logout', { method: 'POST' });
     clearInterval(state.timer);
-    state.activeExam = null;
-    state.currentUser = null;
-    state.attempts = [];
-    renderAccount();
-    renderStats();
-    renderResults();
-    setView('dashboard');
-    showToast('Bạn đã đăng xuất.');
+    window.location.replace('/login');
   } catch (error) {
     showToast(error.message);
   }
@@ -555,47 +481,6 @@ document.querySelector('#registerForm').addEventListener('submit', async (event)
   }
 });
 
-document.querySelector('#addQuestion').addEventListener('click', () => {
-  const editor = document.querySelector('#questionEditor');
-  const count = editor.querySelectorAll('.question-editor-card').length;
-  if (count >= 100) return showToast('Đề thi có tối đa 100 câu hỏi.');
-  editor.append(createQuestionEditor(count));
-  renumberQuestionEditors();
-});
-document.querySelector('#createExamForm').addEventListener('submit', async (event) => {
-  event.preventDefault();
-  const formElement = event.currentTarget;
-  const form = new FormData(formElement);
-  const questions = [...document.querySelectorAll('.question-editor-card')].map((card) => ({
-    text: card.querySelector('.editor-question-text').value,
-    options: [...card.querySelectorAll('.editor-option-input')].map((input) => ({ text: input.value })),
-    correctOptionIndex: Number(card.querySelector('.correct-option-select').value)
-  }));
-  try {
-    const exam = await api('/api/exams', {
-      method: 'POST',
-      body: JSON.stringify({
-        title: form.get('title'),
-        category: form.get('category'),
-        description: form.get('description') || '',
-        durationMinutes: Number(form.get('durationMinutes')),
-        difficulty: form.get('difficulty'),
-        questions
-      })
-    });
-    state.exams.unshift(exam);
-    renderExams();
-    renderAdminExams();
-    formElement.reset();
-    formElement.elements.namedItem('durationMinutes').value = 15;
-    resetQuestionEditor();
-    showToast('Đã tạo đề thi mới.');
-  } catch (error) {
-    showToast(error.message);
-  }
-});
-
-resetQuestionEditor();
 Promise.all([api('/api/exams'), api('/api/auth/me')])
   .then(async ([exams, auth]) => {
     state.exams = exams;

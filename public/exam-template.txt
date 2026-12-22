@@ -1,0 +1,19 @@
+Tên đề: JavaScript căn bản
+Chủ đề: JavaScript
+Mô tả: Đề ôn tập cú pháp và kiểu dữ liệu cơ bản.
+Thời gian: 15 phút
+Mức độ: Cơ bản
+
+Câu 1: Từ khóa nào khai báo một biến có thể gán lại?
+A. const
+B. let
+C. static
+D. define
+Đáp án: B
+
+Câu 2: Phương thức nào chuyển JSON thành giá trị JavaScript?
+A. JSON.stringify()
+B. JSON.parse()
+C. JSON.decode()
+D. JSON.convert()
+Đáp án: B

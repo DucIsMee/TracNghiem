@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#f6f7fb">
+    <meta name="description" content="Đăng nhập hoặc tạo tài khoản ScriptLab để bắt đầu thi trắc nghiệm.">
+    <title>Đăng nhập — ScriptLab</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="/styles.css">
+    <script src="/login.js" defer></script>
+  </head>
+  <body class="login-page">
+    <main class="login-layout">
+      <section class="login-showcase">
+        <a class="brand login-brand" href="/login" aria-label="ScriptLab">
+          <span class="brand-mark" aria-hidden="true">&lt;/&gt;</span>
+          <span>script<span class="brand-accent">lab</span></span>
+        </a>
+        <div class="login-showcase-copy">
+          <span class="eyebrow"><span class="eyebrow-dot"></span> KHÔNG GIAN HỌC TẬP CỦA BẠN</span>
+          <h1>Mỗi câu hỏi đúng,<br><span>thêm một bước tiến.</span></h1>
+          <p>Ôn luyện JavaScript, DOM và Node.js qua những bài thi trắc nghiệm ngắn gọn.</p>
+          <div class="login-code-card" aria-hidden="true">
+            <div class="code-window-dots"><i></i><i></i><i></i></div>
+            <span><b>const</b> goal = <em>"keep learning"</em>;</span>
+            <span><b>await</b> practice.<em>everyDay</em>();</span>
+            <span class="code-comment">// your next step starts here</span>
+          </div>
+        </div>
+        <div class="login-showcase-footer">ScriptLab <span>·</span> Ngôn ngữ kịch bản</div>
+      </section>
+
+      <section class="login-panel">
+        <div class="login-form-wrap">
+          <span class="eyebrow muted-eyebrow">CHÀO MỪNG BẠN ĐẾN VỚI SCRIPTLAB</span>
+          <h2 id="loginHeading">Đăng nhập</h2>
+          <p class="login-intro" id="loginIntro">Nhập thông tin tài khoản để tiếp tục hành trình học tập.</p>
+          <div class="auth-tabs login-tabs" role="tablist" aria-label="Chọn đăng nhập hoặc đăng ký">
+            <button type="button" class="auth-tab active" data-login-mode="login" role="tab" aria-selected="true">Đăng nhập</button>
+            <button type="button" class="auth-tab" data-login-mode="register" role="tab" aria-selected="false">Tạo tài khoản</button>
+          </div>
+          <form id="loginPageForm" class="login-form">
+            <label>Email<input name="email" type="email" autocomplete="email" maxlength="254" placeholder="ban@email.com" required></label>
+            <label>Mật khẩu<input name="password" type="password" autocomplete="current-password" minlength="8" maxlength="128" placeholder="Nhập mật khẩu" required></label>
+            <button class="button button-primary button-full login-submit" type="submit">Đăng nhập <span>→</span></button>
+          </form>
+          <form id="registerPageForm" class="login-form hidden">
+            <label>Họ và tên<input name="name" autocomplete="name" minlength="2" maxlength="50" placeholder="Tên của bạn" required></label>
+            <label>Email<input name="email" type="email" autocomplete="email" maxlength="254" placeholder="ban@email.com" required></label>
+            <label>Mật khẩu<input name="password" type="password" autocomplete="new-password" minlength="8" maxlength="128" placeholder="Ít nhất 8 ký tự" required></label>
+            <details class="teacher-access">
+              <summary>Bạn là giáo viên?</summary>
+              <label>Mã mở quyền giáo viên<input name="adminSetupKey" type="password" autocomplete="off" placeholder="Nhập mã do quản trị viên cấp"></label>
+            </details>
+            <button class="button button-primary button-full login-submit" type="submit">Tạo tài khoản <span>→</span></button>
+          </form>
+          <p class="login-error hidden" id="loginError" role="alert"></p>
+          <p class="login-privacy">Thông tin tài khoản được sử dụng để lưu và bảo vệ kết quả thi của bạn.</p>
+        </div>
+        <footer class="login-mobile-footer">ScriptLab · Ngôn ngữ kịch bản</footer>
+      </section>
+    </main>
+    <div class="toast" id="loginToast" role="status" aria-live="polite"></div>
+  </body>
+</html>

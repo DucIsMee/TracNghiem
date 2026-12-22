@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#f6f7fb">
+    <meta name="description" content="Không gian quản lý đề thi và kết quả dành cho giáo viên ScriptLab.">
+    <title>Không gian giáo viên — ScriptLab</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="/styles.css">
+    <script src="/teacher.js" defer></script>
+  </head>
+  <body class="teacher-page">
+    <div class="teacher-shell">
+      <aside class="teacher-sidebar">
+        <a class="brand" href="/teacher" aria-label="ScriptLab, trang giáo viên">
+          <span class="brand-mark" aria-hidden="true">&lt;/&gt;</span>
+          <span>script<span class="brand-accent">lab</span></span>
+        </a>
+        <span class="teacher-sidebar-caption">KHÔNG GIAN GIẢNG DẠY</span>
+        <nav class="teacher-navigation" aria-label="Điều hướng giáo viên">
+          <a class="teacher-nav-link active" href="#overview"><span>⌂</span> Tổng quan</a>
+          <a class="teacher-nav-link" href="#examManagement"><span>▤</span> Quản lý đề thi</a>
+          <a class="teacher-nav-link" href="#resultManagement"><span>◷</span> Kết quả học viên</a>
+        </nav>
+        <div class="teacher-sidebar-bottom">
+          <div class="teacher-sidebar-note"><span>✦</span><strong>Không gian giáo viên</strong><p>Tạo đề luyện tập và theo dõi kết quả của lớp học tại đây.</p></div>
+          <a class="teacher-student-link" href="/home">← Chuyển sang trang học viên</a>
+        </div>
+      </aside>
+      <main class="teacher-main">
+        <header class="teacher-topbar">
+          <div class="teacher-breadcrumb">Không gian giảng dạy <span>/</span> <strong>Tổng quan</strong></div>
+          <div class="teacher-account"><span class="teacher-avatar">GV</span><span id="teacherName">Giáo viên</span><button id="teacherLogout" type="button">Đăng xuất</button></div>
+        </header>
+        <div class="teacher-content">
+          <section class="teacher-welcome" id="overview">
+            <div><span class="eyebrow"><span class="eyebrow-dot"></span> BẢNG ĐIỀU KHIỂN GIÁO VIÊN</span><h1>Xin chào, <span id="teacherWelcomeName">thầy cô</span></h1><p>Quản lý nội dung ôn tập và theo dõi hành trình của học viên.</p></div>
+            <span class="teacher-welcome-mark" aria-hidden="true">⌘</span>
+          </section>
+          <section class="teacher-stats" aria-label="Thống kê">
+            <article class="teacher-stat"><span>Tổng số đề thi</span><strong id="teacherExamCount">0</strong><small>đề đang hiển thị</small></article>
+            <article class="teacher-stat"><span>Lượt làm bài</span><strong id="teacherAttemptCount">0</strong><small>kết quả đã ghi nhận</small></article>
+            <article class="teacher-stat"><span>Điểm trung bình</span><strong id="teacherAverage">—</strong><small>trên thang điểm 100</small></article>
+          </section>
+
+          <section class="teacher-section" id="examManagement">
+            <div class="teacher-section-heading"><div><span class="eyebrow muted-eyebrow">NGÂN HÀNG CÂU HỎI</span><h2>Quản lý đề thi</h2><p>Nhập đề từ tệp DOCX/TXT hoặc xóa đề không còn sử dụng.</p></div></div>
+            <div class="teacher-import-box">
+              <span class="teacher-import-icon">↑</span>
+              <div class="teacher-import-copy"><strong>Nhập đề từ tệp</strong><span>Đọc câu hỏi từ Word (.docx) hoặc văn bản (.txt). Nội dung câu hỏi được giữ theo tệp; bạn có thể rà soát và cài đặt trước khi lưu.</span><a href="/exam-template.txt" download>Tải tệp mẫu định dạng đề thi</a></div>
+              <label class="teacher-file-button">Chọn tệp<input id="teacherExamFile" type="file" accept=".docx,.txt,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain"></label>
+            </div>
+            <form id="teacherCreateExamForm" class="teacher-create-form hidden">
+              <div class="teacher-form-heading"><h3>Rà soát và cấu hình đề</h3><button class="teacher-close-form" id="closeCreateExam" type="button" aria-label="Hủy đề nhập">×</button></div>
+              <div class="teacher-exam-fields">
+                <label>Tên đề thi<input name="title" maxlength="100" placeholder="Ví dụ: JavaScript nâng cao" required></label>
+                <label>Chủ đề<input name="category" maxlength="40" placeholder="Ví dụ: JavaScript" required></label>
+                <label>Thời lượng (phút)<input name="durationMinutes" type="number" min="1" max="180" value="15" required></label>
+                <label>Mức độ<select name="difficulty"><option>Cơ bản</option><option>Trung bình</option><option>Nâng cao</option></select></label>
+                <label class="teacher-field-wide">Mô tả<textarea name="description" maxlength="300" rows="2" placeholder="Giới thiệu ngắn về nội dung đề thi"></textarea></label>
+                <label>Số lượt làm tối đa<input name="maxAttempts" type="number" min="0" max="20" value="0" required><small>Nhập 0 nếu không giới hạn.</small></label>
+                <label>Thời điểm mở đề<input name="startAt" type="datetime-local"><small>Để trống để mở ngay.</small></label>
+                <label>Thời điểm đóng đề<input name="endAt" type="datetime-local"><small>Để trống nếu không đặt hạn.</small></label>
+                <div class="teacher-shuffle-settings"><span>Tùy chọn làm bài</span><label><input name="shuffleQuestions" type="checkbox"> Trộn thứ tự câu hỏi</label><label><input name="shuffleOptions" type="checkbox"> Trộn thứ tự đáp án</label></div>
+              </div>
+              <div class="teacher-question-title"><div><span class="eyebrow muted-eyebrow">NỘI DUNG ĐÃ NHẬP</span><h3>Câu hỏi <span id="teacherQuestionCount">0</span></h3></div><span class="teacher-readonly-note">Nội dung được nhập từ tệp</span></div>
+              <div class="teacher-question-preview" id="teacherQuestionPreview"></div>
+              <div class="teacher-form-actions"><span>Kiểm tra nội dung đề đã nhập trước khi lưu.</span><button class="button button-primary" type="submit">Lưu đề thi <span>→</span></button></div>
+            </form>
+            <div class="teacher-exam-list" id="teacherExamList"></div>
+            <div class="teacher-empty hidden" id="teacherEmptyExams">Chưa có đề thi nào.</div>
+          </section>
+
+          <section class="teacher-section teacher-results-section" id="resultManagement">
+            <div class="teacher-section-heading"><div><span class="eyebrow muted-eyebrow">TIẾN ĐỘ LỚP HỌC</span><h2>Kết quả học viên</h2><p>Xem các bài thi đã nộp trong hệ thống.</p></div></div>
+            <div class="teacher-results-wrap"><table class="teacher-results-table"><thead><tr><th>Học viên</th><th>Đề thi</th><th>Kết quả</th><th>Thời gian nộp</th></tr></thead><tbody id="teacherResults"></tbody></table><div class="teacher-empty hidden" id="teacherEmptyResults">Chưa có học viên nộp bài.</div></div>
+          </section>
+          <footer class="teacher-footer">ScriptLab <span>·</span> Không gian giảng dạy</footer>
+        </div>
+      </main>
+    </div>
+    <div class="toast" id="teacherToast" role="status" aria-live="polite"></div>
+  </body>
+</html>

@@ -24,7 +24,6 @@
           <button class="nav-link active" data-view-link="dashboard"><span class="nav-icon">⌂</span> Tổng quan</button>
           <button class="nav-link" data-view-link="exams"><span class="nav-icon">▤</span> Danh sách đề</button>
           <button class="nav-link" data-view-link="results"><span class="nav-icon">◷</span> Lịch sử thi</button>
-          <button class="nav-link hidden" id="adminNav" data-view-link="admin"><span class="nav-icon">＋</span> Quản lý đề</button>
         </nav>
         <div class="sidebar-bottom">
           <div class="sidebar-note">
@@ -91,24 +90,6 @@
           <div class="page-heading"><span class="eyebrow muted-eyebrow">HÀNH TRÌNH CỦA BẠN</span><h1>Lịch sử thi</h1><p>Xem lại những lần làm bài và theo dõi tiến độ học tập.</p></div>
           <div class="results-list" id="resultsList"></div>
           <div class="empty-panel hidden" id="emptyResults"><span class="empty-illustration">◷</span><h3>Chưa có bài thi nào</h3><p>Bắt đầu làm một đề thi, kết quả của bạn sẽ xuất hiện ở đây.</p><button class="button button-primary" data-view-link="exams">Chọn đề thi <span>→</span></button></div>
-        </section>
-
-        <section class="view-section hidden" id="adminView">
-          <div class="page-heading"><span class="eyebrow muted-eyebrow">DÀNH CHO GIÁO VIÊN</span><h1>Quản lý đề thi</h1><p>Tạo đề mới và quản lý các đề thi hiện có.</p></div>
-          <form id="createExamForm" class="admin-form">
-            <div class="admin-form-heading"><div><span class="eyebrow muted-eyebrow">ĐỀ THI MỚI</span><h2>Thông tin đề thi</h2></div></div>
-            <div class="admin-fields">
-              <label>Tên đề thi<input name="title" maxlength="100" placeholder="Ví dụ: JavaScript nâng cao" required></label>
-              <label>Chủ đề<input name="category" maxlength="40" placeholder="Ví dụ: JavaScript" required></label>
-              <label>Thời lượng (phút)<input name="durationMinutes" type="number" min="1" max="180" value="15" required></label>
-              <label>Mức độ<select name="difficulty"><option>Cơ bản</option><option>Trung bình</option><option>Nâng cao</option></select></label>
-              <label class="field-wide">Mô tả<textarea name="description" maxlength="300" rows="2" placeholder="Giới thiệu ngắn về nội dung đề thi"></textarea></label>
-            </div>
-            <div class="admin-form-heading question-editor-heading"><div><span class="eyebrow muted-eyebrow">NỘI DUNG KIỂM TRA</span><h2>Câu hỏi <span id="editorQuestionCount">2</span></h2></div><button class="button button-outline" id="addQuestion" type="button">＋ Thêm câu hỏi</button></div>
-            <div id="questionEditor" class="question-editor"></div>
-            <div class="admin-submit-row"><span>Đề thi cần ít nhất 2 câu, mỗi câu có 2–6 lựa chọn.</span><button class="button button-primary" type="submit">Lưu đề thi <span>→</span></button></div>
-          </form>
-          <section class="admin-manage-section"><div class="section-heading"><div><span class="eyebrow muted-eyebrow">KHO ĐỀ THI</span><h2>Đề thi hiện có</h2></div></div><div class="admin-exam-list" id="adminExamList"></div></section>
         </section>
 
         <section class="view-section hidden" id="examView">
