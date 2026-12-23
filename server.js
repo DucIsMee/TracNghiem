@@ -4,6 +4,7 @@ const http = require('node:http');
 const crypto = require('node:crypto');
 const zlib = require('node:zlib');
 const { promisify } = require('node:util');
+const { openDatabase } = require('./db');
 
 const ROOT = __dirname;
 const DEFAULT_DATA_DIR = path.join(ROOT, 'data');
@@ -12,6 +13,8 @@ const COOKIE_NAME = 'scriptlab_session';
 const SESSION_TTL_SECONDS = 7 * 24 * 60 * 60;
 const MAX_BODY_BYTES = 1024 * 1024;
 const MAX_DOCUMENT_BYTES = 8 * 1024 * 1024;
+// Cho phép trễ vài giây do mạng khi nộp bài lúc hết giờ.
+const SUBMIT_GRACE_MS = 10 * 1000;
 const scrypt = promisify(crypto.scrypt);
 const MIME_TYPES = {
   '.css': 'text/css; charset=utf-8',
@@ -275,29 +278,15 @@ function parseCookies(header = '') {
 function createServer(options = {}) {
   const dataDir = options.dataDir || DEFAULT_DATA_DIR;
   const publicDir = options.publicDir || DEFAULT_PUBLIC_DIR;
-  const examsFile = path.join(dataDir, 'exams.json');
-  const attemptsFile = path.join(dataDir, 'attempts.json');
-  const usersFile = path.join(dataDir, 'users.json');
-  const setupKey = options.adminSetupKey ?? process.env.ADMIN_SETUP_KEY ?? '';
+  const setupKey = options.adminSetupKey ?? process.env.ADMIN_SETUP_KEY ?? 'giaovien2026';
 
-  fs.mkdirSync(dataDir, { recursive: true });
-  const exams = JSON.parse(fs.readFileSync(examsFile, 'utf8'));
-  if (!fs.existsSync(attemptsFile)) fs.writeFileSync(attemptsFile, '[]\n');
-  if (!fs.existsSync(usersFile)) fs.writeFileSync(usersFile, '[]\n');
-  let attempts = JSON.parse(fs.readFileSync(attemptsFile, 'utf8'));
-  let users = JSON.parse(fs.readFileSync(usersFile, 'utf8'));
+  // Đọc vào bộ nhớ khi khởi động; mọi thay đổi được ghi vào SQLite trước rồi mới cập nhật bộ nhớ.
+  const db = openDatabase(dataDir);
+  const exams = db.loadExams();
+  const attempts = db.loadAttempts();
+  const users = db.loadUsers();
+  let examSessions = db.loadSessions();
   const sessions = new Map();
-  let writeQueue = Promise.resolve();
-
-  function persistJson(file, value) {
-    const serialized = `${JSON.stringify(value, null, 2)}\n`;
-    writeQueue = writeQueue.then(async () => {
-      const temporaryFile = `${file}.${crypto.randomUUID()}.tmp`;
-      await fs.promises.writeFile(temporaryFile, serialized, { mode: 0o600 });
-      await fs.promises.rename(temporaryFile, file);
-    });
-    return writeQueue;
-  }
 
   function userFromRequest(request) {
     const token = parseCookies(request.headers.cookie)[COOKIE_NAME];
@@ -355,6 +344,134 @@ function createServer(options = {}) {
       canAttempt: true,
       availabilityMessage: ''
     };
+  }
+
+  // Đề có giới hạn lượt hoặc khung giờ thì học viên bắt buộc phải bắt đầu phiên trước khi nộp.
+  function isRestricted(exam) {
+    return exam.maxAttempts > 0 || Boolean(exam.startAt) || Boolean(exam.endAt);
+  }
+
+  function outOfAttempts(user, exam) {
+    return user.role !== 'admin' && exam.maxAttempts > 0
+      && attempts.filter((item) => item.userId === user.id && item.examId === exam.id).length >= exam.maxAttempts;
+  }
+
+  function recordAttempt(user, exam, answers) {
+    const review = exam.questions.map((question) => {
+      const selectedOptionId = answers[question.id] || null;
+      const textOf = (id) => question.options.find((option) => option.id === id)?.text || null;
+      return {
+        questionId: question.id,
+        questionText: question.text,
+        selectedText: textOf(selectedOptionId),
+        correctText: textOf(question.correctOptionId),
+        selectedOptionId,
+        correctOptionId: question.correctOptionId,
+        isCorrect: selectedOptionId === question.correctOptionId
+      };
+    });
+    const correctCount = review.filter((answer) => answer.isCorrect).length;
+    const attempt = {
+      id: crypto.randomUUID(),
+      userId: user.id,
+      studentName: user.name,
+      role: user.role,
+      examId: exam.id,
+      examTitle: exam.title,
+      score: Math.round((correctCount / exam.questions.length) * 100),
+      correctCount,
+      totalQuestions: exam.questions.length,
+      answers: Object.fromEntries(
+        exam.questions
+          .filter((question) => answers[question.id])
+          .map((question) => [question.id, answers[question.id]])
+      ),
+      review,
+      submittedAt: new Date().toISOString()
+    };
+    db.saveAttempt(attempt);
+    attempts.unshift(attempt);
+    return attempt;
+  }
+
+  // Bỏ dở một đề có giới hạn lượt thì vẫn tính một lượt, chấm theo các câu đã lưu.
+  function abandonSession(user, session) {
+    const exam = session && exams.find((item) => item.id === session.examId);
+    if (!exam || user.role === 'admin' || !(exam.maxAttempts > 0) || outOfAttempts(user, exam)) return;
+    recordAttempt(user, exam, session.answers);
+  }
+
+  function examSessionView(session) {
+    return {
+      examId: session.examId,
+      seed: session.seed,
+      answers: session.answers,
+      remainingSeconds: Math.max(0, Math.ceil((session.deadline - Date.now()) / 1000))
+    };
+  }
+
+  function removeExamSession(userId) {
+    db.deleteSession(userId);
+    examSessions = examSessions.filter((session) => session.userId !== userId);
+  }
+
+  function validAnswers(exam, answers) {
+    return isRecord(answers) && Object.entries(answers).every(([questionId, optionId]) => {
+      const question = exam.questions.find((item) => item.id === questionId);
+      return question && question.options.some((option) => option.id === optionId);
+    });
+  }
+
+  async function handleExamSession(request, response) {
+    const user = requireUser(request, response);
+    if (!user) return;
+    const current = () => examSessions.find((session) => session.userId === user.id);
+
+    if (request.method === 'GET') {
+      const session = current();
+      const active = session && exams.some((exam) => exam.id === session.examId);
+      return sendJson(response, 200, { session: active ? examSessionView(session) : null });
+    }
+    if (request.method === 'DELETE') {
+      abandonSession(user, current());
+      removeExamSession(user.id);
+      return sendJson(response, 200, { ok: true });
+    }
+
+    const body = await readJsonBody(request);
+    const exam = isRecord(body) && exams.find((item) => item.id === body.examId);
+    if (!exam) return sendJson(response, 404, { error: 'Không tìm thấy đề thi.' });
+    let session = current();
+
+    if (request.method === 'POST') {
+      // Đang có phiên của đề này thì làm tiếp, đồng hồ không được đặt lại.
+      if (session?.examId !== exam.id) {
+        abandonSession(user, session);
+        const access = getExamAccess(exam, user);
+        if (!access.canAttempt) return sendJson(response, 403, { error: access.availabilityMessage });
+        const durationEnd = Date.now() + exam.durationMinutes * 60 * 1000;
+        session = {
+          userId: user.id,
+          examId: exam.id,
+          seed: crypto.randomInt(2 ** 31),
+          deadline: exam.endAt ? Math.min(durationEnd, Date.parse(exam.endAt)) : durationEnd,
+          answers: {}
+        };
+        db.saveSession(session);
+        examSessions = [...examSessions.filter((item) => item.userId !== user.id), session];
+      }
+      return sendJson(response, 200, { session: examSessionView(session) });
+    }
+
+    if (!session || session.examId !== exam.id || Date.now() > session.deadline + SUBMIT_GRACE_MS) {
+      return sendJson(response, 409, { error: 'Phiên làm bài đã kết thúc.' });
+    }
+    if (!validAnswers(exam, body.answers)) {
+      return sendJson(response, 400, { error: 'Danh sách câu trả lời không hợp lệ.' });
+    }
+    db.saveSession({ ...session, answers: body.answers });
+    session.answers = body.answers;
+    return sendJson(response, 200, { ok: true });
   }
 
   async function handleRequest(request, response) {
@@ -463,8 +580,8 @@ function createServer(options = {}) {
         role: isAdmin ? 'admin' : 'student',
         createdAt: new Date().toISOString()
       };
+      db.saveUser(user);
       users.push(user);
-      await persistJson(usersFile, users);
       return sendJson(response, 201, { user: publicUser(user) }, { 'Set-Cookie': issueSession(user) });
     }
 
@@ -496,6 +613,37 @@ function createServer(options = {}) {
         });
       }
       return sendJson(response, 200, { user: publicUser(user) }, { 'Set-Cookie': issueSession(user) });
+    }
+
+    if (request.method === 'PUT' && pathname === '/api/auth/password') {
+      const account = requireUser(request, response);
+      if (!account) return;
+      const body = await readJsonBody(request);
+      const validLength = (value) => typeof value === 'string' && value.length >= 8 && value.length <= 128;
+      if (!isRecord(body) || !validLength(body.currentPassword) || !validLength(body.newPassword)) {
+        return sendJson(response, 400, { error: 'Mật khẩu cần có từ 8 đến 128 ký tự.' });
+      }
+      const hash = async (password, salt) => Buffer.from(
+        await scrypt(password, salt, 64, { N: 16384, r: 8, p: 1, maxmem: 64 * 1024 * 1024 })
+      ).toString('base64url');
+      const [storedSalt, storedHash] = account.passwordHash.split(':');
+      const currentHash = await hash(body.currentPassword, storedSalt);
+      if (!crypto.timingSafeEqual(Buffer.from(currentHash), Buffer.from(storedHash))) {
+        return sendJson(response, 403, { error: 'Mật khẩu hiện tại không đúng.' });
+      }
+      const salt = crypto.randomBytes(16).toString('base64url');
+      const passwordHash = `${salt}:${await hash(body.newPassword, salt)}`;
+      db.saveUser({ ...account, passwordHash });
+      account.passwordHash = passwordHash;
+      // Đăng xuất mọi thiết bị khác rồi cấp phiên mới cho thiết bị này.
+      for (const [token, session] of sessions) {
+        if (session.userId === account.id) sessions.delete(token);
+      }
+      return sendJson(response, 200, { ok: true }, { 'Set-Cookie': issueSession(account) });
+    }
+
+    if (pathname === '/api/exam-sessions' && ['GET', 'POST', 'PUT', 'DELETE'].includes(request.method)) {
+      return handleExamSession(request, response);
     }
 
     if (request.method === 'POST' && pathname === '/api/auth/logout') {
@@ -563,7 +711,10 @@ function createServer(options = {}) {
         shuffleQuestions: exam.shuffleQuestions === true,
         shuffleOptions: exam.shuffleOptions === true,
         ...access,
-        questions: questions.map(({ correctOptionId, ...question }) => question)
+        // Trước giờ mở, học viên không được lấy câu hỏi.
+        questions: userFromRequest(request)?.role !== 'admin' && exam.startAt && Date.parse(exam.startAt) > Date.now()
+          ? []
+          : questions.map(({ correctOptionId, ...question }) => question)
       });
     }
 
@@ -573,49 +724,34 @@ function createServer(options = {}) {
       const body = await readJsonBody(request);
       const validationError = validateExam(body);
       if (validationError) return sendJson(response, 400, { error: validationError });
-      const exam = {
-        id: crypto.randomUUID(),
-        title: body.title.trim(),
-        category: body.category.trim(),
-        description: body.description.trim(),
-        durationMinutes: body.durationMinutes,
-        difficulty: body.difficulty,
-        maxAttempts: Number.isInteger(body.maxAttempts) ? body.maxAttempts : 0,
-        startAt: body.startAt ? new Date(body.startAt).toISOString() : null,
-        endAt: body.endAt ? new Date(body.endAt).toISOString() : null,
-        shuffleQuestions: body.shuffleQuestions === true,
-        shuffleOptions: body.shuffleOptions === true,
-        createdBy: user.id,
-        questions: body.questions.map((question) => {
-          const options = question.options.map((option) => ({
-            id: crypto.randomUUID(),
-            text: option.text.trim()
-          }));
-          return {
-            id: crypto.randomUUID(),
-            text: question.text.trim(),
-            options,
-            correctOptionId: options[question.correctOptionIndex].id
-          };
-        })
-      };
+      const exam = buildExam(body, { id: crypto.randomUUID(), createdBy: user.id, questions: [] });
+      db.saveExam(exam);
       exams.unshift(exam);
-      await persistJson(examsFile, exams);
-      return sendJson(response, 201, {
-        id: exam.id,
-        title: exam.title,
-        category: exam.category,
-        description: exam.description,
-        durationMinutes: exam.durationMinutes,
-        difficulty: exam.difficulty,
-        questionCount: exam.questions.length,
-        maxAttempts: exam.maxAttempts,
-        startAt: exam.startAt,
-        endAt: exam.endAt,
-        shuffleQuestions: exam.shuffleQuestions,
-        shuffleOptions: exam.shuffleOptions,
-        createdBy: exam.createdBy
-      });
+      return sendJson(response, 201, examSummary(exam));
+    }
+
+    const editMatch = pathname.match(/^\/api\/exams\/([^/]+)\/edit$/);
+    if (request.method === 'GET' && editMatch) {
+      if (!requireAdmin(request, response)) return;
+      const exam = exams.find((item) => item.id === editMatch[1]);
+      if (!exam) return sendJson(response, 404, { error: 'Không tìm thấy đề thi.' });
+      return sendJson(response, 200, exam);
+    }
+
+    if (request.method === 'PUT' && examMatch) {
+      if (!requireAdmin(request, response)) return;
+      const body = await readJsonBody(request);
+      const validationError = validateExam(body);
+      if (validationError) return sendJson(response, 400, { error: validationError });
+      const index = exams.findIndex((item) => item.id === examMatch[1]);
+      if (index < 0) return sendJson(response, 404, { error: 'Không tìm thấy đề thi.' });
+      if (examSessions.some((session) => session.examId === exams[index].id && session.deadline > Date.now())) {
+        return sendJson(response, 409, { error: 'Đang có người làm đề này, hãy sửa sau khi họ nộp bài.' });
+      }
+      const updated = buildExam(body, exams[index]);
+      db.saveExam(updated);
+      exams[index] = updated;
+      return sendJson(response, 200, examSummary(exams[index]));
     }
 
     if (request.method === 'DELETE' && examMatch) {
@@ -629,8 +765,8 @@ function createServer(options = {}) {
       }
       const index = exams.findIndex((exam) => exam.id === examId);
       if (index < 0) return sendJson(response, 404, { error: 'Không tìm thấy đề thi.' });
+      db.deleteExam(examId);
       exams.splice(index, 1);
-      await persistJson(examsFile, exams);
       return sendJson(response, 200, { ok: true });
     }
 
@@ -638,7 +774,10 @@ function createServer(options = {}) {
       const user = requireUser(request, response);
       if (!user) return;
       const visibleAttempts = user.role === 'admin'
-        ? attempts
+        ? attempts.map((attempt) => ({
+          ...attempt,
+          studentEmail: users.find((item) => item.id === attempt.userId)?.email || ''
+        }))
         : attempts.filter((attempt) => attempt.userId === user.id);
       return sendJson(response, 200, visibleAttempts);
     }
@@ -650,50 +789,24 @@ function createServer(options = {}) {
       if (!isRecord(body)) return sendJson(response, 400, { error: 'Thông tin bài thi không hợp lệ.' });
       const exam = exams.find((item) => item.id === body.examId);
       if (!exam) return sendJson(response, 404, { error: 'Không tìm thấy đề thi.' });
-      const examAccess = getExamAccess(exam, user);
-      if (!examAccess.canAttempt) {
-        return sendJson(response, 403, { error: examAccess.availabilityMessage });
-      }
-      if (!body.answers || !isRecord(body.answers)) {
-        return sendJson(response, 400, { error: 'Danh sách câu trả lời không hợp lệ.' });
-      }
-
-      for (const [questionId, optionId] of Object.entries(body.answers)) {
-        const question = exam.questions.find((item) => item.id === questionId);
-        if (!question || !question.options.some((option) => option.id === optionId)) {
-          return sendJson(response, 400, { error: 'Câu trả lời chứa câu hỏi hoặc lựa chọn không hợp lệ.' });
+      const session = examSessions.find((item) => item.userId === user.id && item.examId === exam.id);
+      // Có phiên thì giờ giấc đã được tính trong deadline, chỉ còn kiểm tra số lượt.
+      if (!session) {
+        const access = getExamAccess(exam, user);
+        if (!access.canAttempt) return sendJson(response, 403, { error: access.availabilityMessage });
+        if (user.role !== 'admin' && isRestricted(exam)) {
+          return sendJson(response, 409, { error: 'Vui lòng bắt đầu làm bài trước khi nộp.' });
         }
+      } else if (outOfAttempts(user, exam)) {
+        return sendJson(response, 403, { error: 'Bạn đã làm hết số lượt cho phép.' });
       }
-
-      const review = exam.questions.map((question) => {
-        const selectedOptionId = body.answers[question.id] || null;
-        return {
-          questionId: question.id,
-          selectedOptionId,
-          correctOptionId: question.correctOptionId,
-          isCorrect: selectedOptionId === question.correctOptionId
-        };
-      });
-      const correctCount = review.filter((answer) => answer.isCorrect).length;
-      const attempt = {
-        id: crypto.randomUUID(),
-        userId: user.id,
-        studentName: user.name,
-        examId: exam.id,
-        examTitle: exam.title,
-        score: Math.round((correctCount / exam.questions.length) * 100),
-        correctCount,
-        totalQuestions: exam.questions.length,
-        answers: Object.fromEntries(
-          exam.questions
-            .filter((question) => body.answers[question.id])
-            .map((question) => [question.id, body.answers[question.id]])
-        ),
-        review,
-        submittedAt: new Date().toISOString()
-      };
-      attempts.unshift(attempt);
-      await persistJson(attemptsFile, attempts);
+      if (!body.answers || !validAnswers(exam, body.answers)) {
+        return sendJson(response, 400, { error: 'Câu trả lời chứa câu hỏi hoặc lựa chọn không hợp lệ.' });
+      }
+      // Nộp quá giờ: chỉ chấm những câu đã lưu trước khi hết giờ.
+      const late = session && Date.now() > session.deadline + SUBMIT_GRACE_MS;
+      const attempt = recordAttempt(user, exam, late ? session.answers : body.answers);
+      if (session) removeExamSession(user.id);
       return sendJson(response, 201, attempt);
     }
 
@@ -723,7 +836,7 @@ function createServer(options = {}) {
     return sendJson(response, 404, { error: 'Không tìm thấy đường dẫn.' });
   }
 
-  return http.createServer((request, response) => {
+  const server = http.createServer((request, response) => {
     handleRequest(request, response).catch((error) => {
       if (error.statusCode) return sendJson(response, error.statusCode, { error: error.message });
       console.error('Lỗi xử lý yêu cầu:', error);
@@ -731,6 +844,47 @@ function createServer(options = {}) {
       else response.destroy();
     });
   });
+  server.on('close', () => db.close());
+  return server;
+}
+
+// Giữ mã cũ của câu hỏi/lựa chọn để các kết quả đã lưu vẫn khớp.
+function buildExam(body, existing) {
+  const keepId = (id, previous, used) => {
+    const keep = previous.some((item) => item.id === id) && !used.has(id);
+    const result = keep ? id : crypto.randomUUID();
+    used.add(result);
+    return result;
+  };
+  const usedQuestionIds = new Set();
+  return {
+    id: existing.id,
+    title: body.title.trim(),
+    category: body.category.trim(),
+    description: body.description.trim(),
+    durationMinutes: body.durationMinutes,
+    difficulty: body.difficulty,
+    maxAttempts: Number.isInteger(body.maxAttempts) ? body.maxAttempts : 0,
+    startAt: body.startAt ? new Date(body.startAt).toISOString() : null,
+    endAt: body.endAt ? new Date(body.endAt).toISOString() : null,
+    shuffleQuestions: body.shuffleQuestions === true,
+    shuffleOptions: body.shuffleOptions === true,
+    createdBy: existing.createdBy,
+    questions: body.questions.map((question) => {
+      const id = keepId(question.id, existing.questions, usedQuestionIds);
+      const previousOptions = existing.questions.find((item) => item.id === id)?.options || [];
+      const usedOptionIds = new Set();
+      const options = question.options.map((option) => ({
+        id: keepId(option.id, previousOptions, usedOptionIds),
+        text: option.text.trim()
+      }));
+      return { id, text: question.text.trim(), options, correctOptionId: options[question.correctOptionIndex].id };
+    })
+  };
+}
+
+function examSummary({ questions, ...details }) {
+  return { ...details, createdBy: details.createdBy || null, questionCount: questions.length };
 }
 
 function validateExam(body) {

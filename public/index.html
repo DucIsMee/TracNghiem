@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="theme-color" content="#f6f7fb">
+    <meta name="theme-color" content="#f8f9fa">
     <meta name="description" content="Hệ thống ôn tập và thi trắc nghiệm môn Ngôn ngữ kịch bản.">
     <title>ScriptLab — Thi trắc nghiệm</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -11,6 +11,7 @@
     <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="/styles.css">
     <script src="/app.js" defer></script>
+    <script src="/password.js" defer></script>
   </head>
   <body>
     <div class="app-shell">
@@ -43,6 +44,7 @@
           <div class="topbar-right">
             <span class="course-chip"><span class="course-chip-icon">⌘</span> Ngôn ngữ kịch bản</span>
             <button class="account-button" id="accountButton" aria-label="Tài khoản" title="Đăng nhập / đăng ký">Đăng nhập</button>
+            <button class="logout-button" id="passwordButton" type="button">Đổi mật khẩu</button>
             <button class="logout-button hidden" id="logoutButton">Đăng xuất</button>
           </div>
         </header>
