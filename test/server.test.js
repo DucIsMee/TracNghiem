@@ -5,6 +5,16 @@ const os = require('node:os');
 const path = require('node:path');
 const zlib = require('node:zlib');
 const { createServer } = require('../server');
+const { openDatabase } = require('../db');
+
+function readDatabase(dataDir, method) {
+  const db = openDatabase(dataDir);
+  try {
+    return db[method]();
+  } finally {
+    db.close();
+  }
+}
 
 async function startTestServer(t, options = {}) {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'scriptlab-test-'));
@@ -106,7 +116,7 @@ test('registers accounts, enforces unique email, and supports login/logout', asy
   assert.equal(registered.response.status, 201);
   assert.equal(registered.payload.user.role, 'student');
   assert.match(registered.response.headers.get('set-cookie'), /HttpOnly/);
-  assert.equal(JSON.parse(fs.readFileSync(path.join(dataDir, 'users.json'), 'utf8'))[0].passwordHash.includes('password-123'), false);
+  assert.equal(readDatabase(dataDir, 'loadUsers')[0].passwordHash.includes('password-123'), false);
 
   const duplicate = await register(baseUrl);
   assert.equal(duplicate.response.status, 409);
@@ -158,7 +168,7 @@ test('requires a signed-in student to submit and scopes history to the account',
   assert.equal(result.totalQuestions, 5);
   assert.equal(result.score, 60);
   assert.equal(result.review[4].selectedOptionId, null);
-  assert.equal(JSON.parse(fs.readFileSync(path.join(dataDir, 'attempts.json'), 'utf8')).length, 1);
+  assert.equal(readDatabase(dataDir, 'loadAttempts').length, 1);
 
   const history = await fetch(`${baseUrl}/api/attempts`, { headers: authHeaders(student.cookie) });
   assert.equal((await history.json()).length, 1);
@@ -359,7 +369,7 @@ test('routes visitors to a standalone login page and redirects signed-in users b
   assert.match(teacherHtml, /Không gian giáo viên/);
   assert.match(teacherHtml, /data-teacher-page="results"/);
   assert.match(teacherHtml, /id="teacherExamFile"/);
-  assert.doesNotMatch(teacherHtml, /id="teacherAddQuestion"/);
+  assert.match(teacherHtml, /id="teacherAddQuestion"/);
 
   const loginWhileSignedIn = await fetch(`${baseUrl}/login`, {
     redirect: 'manual',
@@ -452,6 +462,12 @@ test('exam settings control availability and enforce per-student attempt limits'
     headers: authHeaders(student.cookie, true),
     body: JSON.stringify({ examId: exam.id, answers })
   });
+  assert.equal((await submit()).status, 409);
+  await fetch(`${baseUrl}/api/exam-sessions`, {
+    method: 'POST',
+    headers: authHeaders(student.cookie, true),
+    body: JSON.stringify({ examId: exam.id })
+  });
   assert.equal((await submit()).status, 201);
   const secondAttempt = await submit();
   assert.equal(secondAttempt.status, 403);
@@ -495,4 +511,145 @@ test('exam settings control availability and enforce per-student attempt limits'
     body: JSON.stringify({ examId: closedExam.id, answers })
   });
   assert.equal(closedSubmission.status, 403);
+});
+
+test('keeps an exam session with its answers and does not reset the clock', async (t) => {
+  const { baseUrl } = await startTestServer(t);
+  const { cookie } = await register(baseUrl);
+  const call = (method, body) => fetch(`${baseUrl}/api/exam-sessions`, {
+    method,
+    headers: authHeaders(cookie, true),
+    body: body && JSON.stringify(body)
+  });
+  const examId = 'javascript-co-ban';
+  await call('POST', { examId });
+  assert.equal((await call('PUT', { examId, answers: { js1: 'b' } })).status, 200);
+  const resumed = (await (await call('POST', { examId })).json()).session;
+  assert.deepEqual(resumed.answers, { js1: 'b' });
+  assert.ok(resumed.remainingSeconds <= 15 * 60);
+
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() + 16 * 60 * 1000 });
+  assert.equal((await call('PUT', { examId, answers: { js1: 'b', js2: 'c' } })).status, 409);
+  const late = await fetch(`${baseUrl}/api/attempts`, {
+    method: 'POST',
+    headers: authHeaders(cookie, true),
+    body: JSON.stringify({ examId, answers: { js1: 'b', js2: 'c' } })
+  });
+  assert.equal((await late.json()).correctCount, 1);
+  assert.equal((await (await call('GET')).json()).session, null);
+});
+
+test('lets teachers edit exams while old results keep their original text', async (t) => {
+  const { baseUrl } = await startTestServer(t, { adminSetupKey: 'teacher-secret' });
+  const student = await register(baseUrl);
+  const teacher = await register(baseUrl, { email: 'teacher@example.com', adminSetupKey: 'teacher-secret' });
+  const url = `${baseUrl}/api/exams/javascript-co-ban`;
+  const submitted = await (await fetch(`${baseUrl}/api/attempts`, {
+    method: 'POST',
+    headers: authHeaders(student.cookie, true),
+    body: JSON.stringify({ examId: 'javascript-co-ban', answers: { js1: 'b' } })
+  })).json();
+
+  assert.equal((await fetch(`${url}/edit`, { headers: authHeaders(student.cookie) })).status, 403);
+  const full = await (await fetch(`${url}/edit`, { headers: authHeaders(teacher.cookie) })).json();
+  const body = {
+    ...full,
+    questions: full.questions.map((question) => ({
+      ...question,
+      correctOptionIndex: question.options.findIndex((option) => option.id === question.correctOptionId)
+    }))
+  };
+  body.questions[0].text = 'Nội dung câu một đã sửa';
+  const put = (cookie) => fetch(url, { method: 'PUT', headers: authHeaders(cookie, true), body: JSON.stringify(body) });
+  assert.equal((await put(student.cookie)).status, 403);
+  assert.equal((await put(teacher.cookie)).status, 200);
+
+  const after = await (await fetch(`${url}/edit`, { headers: authHeaders(teacher.cookie) })).json();
+  assert.equal(after.questions[0].text, 'Nội dung câu một đã sửa');
+  assert.deepEqual(after.questions.map((q) => q.id), full.questions.map((q) => q.id));
+  assert.deepEqual(after.questions[0].options, full.questions[0].options);
+  const history = await (await fetch(`${baseUrl}/api/attempts`, { headers: authHeaders(student.cookie) })).json();
+  assert.equal(history[0].review[0].questionText, submitted.review[0].questionText);
+  assert.notEqual(history[0].review[0].questionText, after.questions[0].text);
+});
+
+test('keeps the shuffle seed across resumes and shows emails only to teachers', async (t) => {
+  const { baseUrl } = await startTestServer(t, { adminSetupKey: 'teacher-secret' });
+  const student = await register(baseUrl);
+  const teacher = await register(baseUrl, { email: 'teacher@example.com', adminSetupKey: 'teacher-secret' });
+  const examId = 'javascript-co-ban';
+  const start = async () => (await (await fetch(`${baseUrl}/api/exam-sessions`, {
+    method: 'POST',
+    headers: authHeaders(student.cookie, true),
+    body: JSON.stringify({ examId })
+  })).json()).session;
+  const first = await start();
+  assert.equal(Number.isInteger(first.seed), true);
+  assert.equal((await start()).seed, first.seed);
+
+  await fetch(`${baseUrl}/api/attempts`, {
+    method: 'POST',
+    headers: authHeaders(student.cookie, true),
+    body: JSON.stringify({ examId, answers: {} })
+  });
+  const history = async (cookie) => (await fetch(`${baseUrl}/api/attempts`, { headers: authHeaders(cookie) })).json();
+  assert.equal((await history(teacher.cookie))[0].studentEmail, 'minh@example.com');
+  assert.equal('studentEmail' in (await history(student.cookie))[0], false);
+});
+
+test('changes the password, hides unopened questions and allows a late network submit', async (t) => {
+  const { baseUrl } = await startTestServer(t, { adminSetupKey: 'teacher-secret' });
+  const teacher = await register(baseUrl, { email: 'teacher@example.com', adminSetupKey: 'teacher-secret' });
+  const student = await register(baseUrl);
+  const send = (cookie, method, route, body) => fetch(`${baseUrl}${route}`, {
+    method,
+    headers: authHeaders(cookie, true),
+    body: body && JSON.stringify(body)
+  });
+  const at = (seconds) => new Date(Date.now() + seconds * 1000).toISOString();
+  const question = { text: 'Câu hỏi mẫu?', options: [{ text: 'A' }, { text: 'B' }], correctOptionIndex: 0 };
+  const create = async (settings) => (await send(teacher.cookie, 'POST', '/api/exams', {
+    title: 'Đề hẹn giờ', category: 'Web', description: '', durationMinutes: 5,
+    difficulty: 'Cơ bản', questions: [question, question], ...settings
+  })).json();
+
+  const later = await create({ startAt: at(600) });
+  assert.deepEqual((await (await send(null, 'GET', `/api/exams/${later.id}`)).json()).questions, []);
+
+  const closing = await create({ endAt: at(60) });
+  await send(student.cookie, 'POST', '/api/exam-sessions', { examId: closing.id });
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() + 63 * 1000 });
+  assert.equal((await send(student.cookie, 'POST', '/api/attempts', { examId: closing.id, answers: {} })).status, 201);
+  t.mock.timers.reset();
+
+  const change = (currentPassword) => send(student.cookie, 'PUT', '/api/auth/password', { currentPassword, newPassword: 'new-password-1' });
+  assert.equal((await change('wrong-password')).status, 403);
+  assert.equal((await change('password-123')).status, 200);
+  assert.equal((await send(student.cookie, 'GET', '/api/attempts')).status, 401);
+});
+
+test('imports old JSON data once and keeps everything after a restart', async (t) => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'scriptlab-db-'));
+  t.after(() => fs.rmSync(dataDir, { recursive: true, force: true }));
+  fs.copyFileSync(path.join(__dirname, '..', 'data', 'exams.json'), path.join(dataDir, 'exams.json'));
+  fs.writeFileSync(path.join(dataDir, 'attempts.json'), JSON.stringify([2, 1].map((n) => ({
+    id: `old-${n}`, userId: 'u1', studentName: 'Cũ', examId: 'javascript-co-ban', examTitle: 'JS',
+    score: n, correctCount: 0, totalQuestions: 1, submittedAt: `2026-01-0${n}T00:00:00.000Z`,
+    review: [{ questionId: 'js1', selectedOptionId: 'a', correctOptionId: 'b', isCorrect: false }]
+  }))));
+
+  const first = openDatabase(dataDir);
+  const exams = first.loadExams();
+  assert.deepEqual(exams.map((exam) => exam.id), ['javascript-co-ban', 'dom-trinh-duyet', 'nodejs-nen-tang']);
+  assert.deepEqual(first.loadAttempts().map((item) => item.id), ['old-2', 'old-1']);
+  first.saveExam({ ...exams[1], title: 'Đã đổi tên' });
+  first.saveExam({ ...exams[0], id: 'moi' });
+  first.deleteExam('nodejs-nen-tang');
+  first.close();
+
+  const second = openDatabase(dataDir);
+  assert.deepEqual(second.loadExams().map((exam) => exam.id), ['moi', 'javascript-co-ban', 'dom-trinh-duyet']);
+  assert.equal(second.loadExams()[2].title, 'Đã đổi tên');
+  assert.equal(second.loadAttempts().length, 2);
+  second.close();
 });

@@ -11,6 +11,7 @@
     <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="/styles.css">
     <script src="/teacher.js" defer></script>
+    <script src="/password.js" defer></script>
   </head>
   <body class="teacher-page">
     <div class="teacher-shell">
@@ -27,13 +28,12 @@
         </nav>
         <div class="teacher-sidebar-bottom">
           <div class="teacher-sidebar-note"><span>✦</span><strong>Không gian giáo viên</strong><p>Tạo đề luyện tập và theo dõi kết quả của lớp học tại đây.</p></div>
-          <a class="teacher-student-link" href="/home">← Chuyển sang trang học viên</a>
         </div>
       </aside>
       <main class="teacher-main">
         <header class="teacher-topbar">
           <div class="teacher-breadcrumb">Không gian giảng dạy <span>/</span> <strong id="teacherBreadcrumb">Tổng quan</strong></div>
-          <div class="teacher-account"><span class="teacher-avatar">GV</span><span id="teacherName">Giáo viên</span><button id="teacherLogout" type="button">Đăng xuất</button></div>
+          <div class="teacher-account"><span class="teacher-avatar">GV</span><span id="teacherName">Giáo viên</span><button id="passwordButton" type="button">Đổi mật khẩu</button><button id="teacherLogout" type="button">Đăng xuất</button></div>
         </header>
         <div class="teacher-content">
           <section class="teacher-page-section" id="teacherDashboard">
@@ -54,14 +54,15 @@
           </section>
 
           <section class="teacher-section teacher-page-section hidden" id="examManagement">
-            <div class="teacher-section-heading"><div><span class="eyebrow muted-eyebrow">NGÂN HÀNG CÂU HỎI</span><h2>Quản lý đề thi</h2><p>Nhập đề từ tệp DOCX/TXT hoặc xóa đề không còn sử dụng.</p></div></div>
+            <div class="teacher-section-heading"><div><span class="eyebrow muted-eyebrow">NGÂN HÀNG CÂU HỎI</span><h2>Quản lý đề thi</h2><p>Nhập đề từ tệp DOCX/TXT hoặc tự soạn, sửa và xem thống kê.</p></div></div>
             <div class="teacher-import-box">
               <span class="teacher-import-icon">↑</span>
               <div class="teacher-import-copy"><strong>Nhập đề từ tệp</strong><span>Đọc câu hỏi từ Word (.docx) hoặc văn bản (.txt). Nội dung câu hỏi được giữ theo tệp; bạn có thể rà soát và cài đặt trước khi lưu.</span><a href="/exam-template.txt" download>Tải tệp mẫu định dạng đề thi</a></div>
               <label class="teacher-file-button">Chọn tệp<input id="teacherExamFile" type="file" accept=".docx,.txt,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain"></label>
             </div>
+            <button class="button button-outline" id="teacherNewExam" type="button" style="margin: 10px 0">＋ Soạn đề mới</button>
             <form id="teacherCreateExamForm" class="teacher-create-form hidden">
-              <div class="teacher-form-heading"><h3>Rà soát và cấu hình đề</h3><button class="teacher-close-form" id="closeCreateExam" type="button" aria-label="Hủy đề nhập">×</button></div>
+              <div class="teacher-form-heading"><h3 id="teacherFormTitle">Rà soát và cấu hình đề</h3><button class="teacher-close-form" id="closeCreateExam" type="button" aria-label="Đóng biểu mẫu">×</button></div>
               <div class="teacher-exam-fields">
                 <label>Tên đề thi<input name="title" maxlength="100" placeholder="Ví dụ: JavaScript nâng cao" required></label>
                 <label>Chủ đề<input name="category" maxlength="40" placeholder="Ví dụ: JavaScript" required></label>
@@ -73,12 +74,13 @@
                 <label>Thời điểm đóng đề<input name="endAt" type="datetime-local"><small>Để trống nếu không đặt hạn.</small></label>
                 <div class="teacher-shuffle-settings"><span>Tùy chọn làm bài</span><label><input name="shuffleQuestions" type="checkbox"> Trộn thứ tự câu hỏi</label><label><input name="shuffleOptions" type="checkbox"> Trộn thứ tự đáp án</label></div>
               </div>
-              <div class="teacher-question-title"><div><span class="eyebrow muted-eyebrow">NỘI DUNG ĐÃ NHẬP</span><h3>Câu hỏi <span id="teacherQuestionCount">0</span></h3></div><span class="teacher-readonly-note">Nội dung được nhập từ tệp</span></div>
+              <div class="teacher-question-title"><div><span class="eyebrow muted-eyebrow">NỘI DUNG ĐỀ</span><h3>Câu hỏi <span id="teacherQuestionCount">0</span></h3></div><span class="teacher-readonly-note" id="teacherContentNote">Nội dung được nhập từ tệp</span><button class="button button-outline hidden" id="teacherAddQuestion" type="button">＋ Thêm câu hỏi</button></div>
               <div class="teacher-question-preview" id="teacherQuestionPreview"></div>
-              <div class="teacher-form-actions"><span>Kiểm tra nội dung đề đã nhập trước khi lưu.</span><button class="button button-primary" type="submit">Lưu đề thi <span>→</span></button></div>
+              <div class="teacher-form-actions"><span>Kiểm tra nội dung đề trước khi lưu.</span><button class="button button-primary" type="submit">Lưu đề thi <span>→</span></button></div>
             </form>
             <div class="teacher-exam-list" id="teacherExamList"></div>
             <div class="teacher-empty hidden" id="teacherEmptyExams">Chưa có đề thi nào.</div>
+            <div class="teacher-question-preview hidden" id="teacherStatsPanel" style="margin-top: 18px"></div>
           </section>
 
           <section class="teacher-section teacher-results-section teacher-page-section hidden" id="resultManagement">

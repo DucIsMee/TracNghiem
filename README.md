@@ -19,7 +19,7 @@
 
 ## Chạy ứng dụng
 
-Cần Node.js 20 trở lên. Ứng dụng không cần cài package bên ngoài.
+Cần Node.js 22.13 trở lên (dùng module `node:sqlite` có sẵn). Ứng dụng không cần cài package bên ngoài.
 
 ```bash
 npm start
@@ -72,3 +72,13 @@ npm test
 Dữ liệu câu hỏi ban đầu nằm trong `data/exams.json`; tài khoản, đề mới và kết quả thi lần lượt lưu tại `data/users.json`, `data/exams.json` và `data/attempts.json`. Phiên đăng nhập được lưu trong bộ nhớ máy chủ và cần đăng nhập lại sau khi khởi động lại ứng dụng.
 
 > Đây là bản nền tảng phục vụ học tập/đồ án, dùng JSON làm lưu trữ. Trước khi đưa lên môi trường công khai, nên chuyển sang cơ sở dữ liệu, bổ sung giới hạn thử đăng nhập và quy trình sao lưu.
+
+## Các API bổ sung
+
+- `GET/POST/PUT/DELETE /api/exam-sessions` — phiên làm bài (lưu tại `data/exam-sessions.json`).
+- `GET /api/exams/:id/edit`, `PUT /api/exams/:id` — sửa đề (giáo viên).
+- `PUT /api/auth/password` — đổi mật khẩu.
+
+## Cơ sở dữ liệu
+
+Dữ liệu nằm trong `data/scriptlab.db` (SQLite); cấu trúc bảng xem trong `db.js`. Lần chạy đầu tiên, dữ liệu từ các tệp `*.json` cũ được chuyển sang tự động; sau đó các tệp JSON không còn được dùng. Để sao lưu, tắt ứng dụng rồi chép tệp `scriptlab.db`.
