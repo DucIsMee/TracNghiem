@@ -5,14 +5,31 @@ const crypto = require('node:crypto');
 const zlib = require('node:zlib');
 const { promisify } = require('node:util');
 const { openDatabase } = require('./db');
+let nodemailer = null;
+let google = null;
+const envFilePath = path.join(__dirname, '..', '.env');
+if (fs.existsSync(envFilePath) && typeof process.loadEnvFile === 'function') {
+  try {
+    process.loadEnvFile(envFilePath);
+  } catch (error) {
+    console.error('Không thể đọc cấu hình .env:', error);
+  }
+}
+try {
+  nodemailer = require('nodemailer');
+} catch {}
+try {
+  google = require('googleapis').google;
+} catch {}
 
 const ROOT = __dirname;
 const DEFAULT_DATA_DIR = path.join(ROOT, 'data');
-const DEFAULT_PUBLIC_DIR = path.join(ROOT, 'public');
+const DEFAULT_PUBLIC_DIR = path.join(ROOT, '..', 'frontend');
 const COOKIE_NAME = 'scriptlab_session';
 const SESSION_TTL_SECONDS = 7 * 24 * 60 * 60;
 const MAX_BODY_BYTES = 1024 * 1024;
 const MAX_DOCUMENT_BYTES = 8 * 1024 * 1024;
+const OTP_TTL_MS = 10 * 60 * 1000;
 // Cho phép trễ vài giây do mạng khi nộp bài lúc hết giờ.
 const SUBMIT_GRACE_MS = 10 * 1000;
 const scrypt = promisify(crypto.scrypt);
@@ -279,6 +296,39 @@ function createServer(options = {}) {
   const dataDir = options.dataDir || DEFAULT_DATA_DIR;
   const publicDir = options.publicDir || DEFAULT_PUBLIC_DIR;
   const setupKey = options.adminSetupKey ?? process.env.ADMIN_SETUP_KEY ?? 'giaovien2026';
+  const pendingOtp = new Map();
+  let mailTransport = options.mailTransport || null;
+  if (!mailTransport && nodemailer && process.env.SMTP_HOST && process.env.SMTP_USER) {
+    const gmailClientId = process.env.GMAIL_CLIENT_ID || process.env.GOOGLE_CLIENT_ID;
+    const gmailClientSecret = process.env.GMAIL_CLIENT_SECRET || process.env.GOOGLE_CLIENT_SECRET;
+    if (process.env.SMTP_AUTH_TYPE === 'oauth2'
+      && gmailClientId
+      && gmailClientSecret
+      && process.env.GMAIL_REFRESH_TOKEN) {
+      mailTransport = nodemailer.createTransport({
+        host: process.env.SMTP_HOST,
+        port: Number(process.env.SMTP_PORT) || 465,
+        secure: process.env.SMTP_SECURE === 'true',
+        auth: {
+          type: 'OAuth2',
+          user: process.env.SMTP_USER.trim(),
+          clientId: gmailClientId,
+          clientSecret: gmailClientSecret,
+          refreshToken: process.env.GMAIL_REFRESH_TOKEN
+        }
+      });
+    } else if (process.env.SMTP_PASS) {
+      mailTransport = nodemailer.createTransport({
+        host: process.env.SMTP_HOST,
+        port: Number(process.env.SMTP_PORT) || 587,
+        secure: process.env.SMTP_SECURE === 'true',
+        auth: {
+          user: process.env.SMTP_USER.trim(),
+          pass: process.env.SMTP_PASS.replace(/\s/g, '')
+        }
+      });
+    }
+  }
 
   // Đọc vào bộ nhớ khi khởi động; mọi thay đổi được ghi vào SQLite trước rồi mới cập nhật bộ nhớ.
   const db = openDatabase(dataDir);
@@ -287,6 +337,99 @@ function createServer(options = {}) {
   const users = db.loadUsers();
   let examSessions = db.loadSessions();
   const sessions = new Map();
+  const googleStates = new Map();
+
+  function googleClient() {
+    if (options.googleOAuth === false) return null;
+    if (options.googleOAuth) return options.googleOAuth;
+    if (!google || !process.env.GOOGLE_CLIENT_ID || !process.env.GOOGLE_CLIENT_SECRET) return null;
+    const redirectUri = process.env.GOOGLE_SIGNIN_REDIRECT_URI
+      || process.env.GOOGLE_REDIRECT_URI
+      || 'http://localhost:3000/api/auth/google/callback';
+    return new google.auth.OAuth2(
+      process.env.GOOGLE_CLIENT_ID,
+      process.env.GOOGLE_CLIENT_SECRET,
+      redirectUri
+    );
+  }
+
+  function otpKey(email, purpose) {
+    return `${purpose}:${email}`;
+  }
+
+  function createOtp(email, purpose, payload = {}) {
+    const otp = String(crypto.randomInt(100000, 1000000));
+    pendingOtp.set(otpKey(email, purpose), {
+      hash: crypto.createHash('sha256').update(otp).digest('hex'),
+      expiresAt: Date.now() + OTP_TTL_MS,
+      attempts: 0,
+      payload
+    });
+    return otp;
+  }
+
+  function verifyOtp(email, purpose, otp) {
+    const record = pendingOtp.get(otpKey(email, purpose));
+    if (!record) return null;
+    if (record.expiresAt < Date.now()) {
+      pendingOtp.delete(otpKey(email, purpose));
+      return null;
+    }
+    record.attempts += 1;
+    if (record.attempts > 5) {
+      pendingOtp.delete(otpKey(email, purpose));
+      return null;
+    }
+    if (typeof otp !== 'string' || !/^\d{6}$/.test(otp)) return null;
+    const hash = crypto.createHash('sha256').update(otp).digest('hex');
+    if (!crypto.timingSafeEqual(Buffer.from(hash), Buffer.from(record.hash))) return null;
+    pendingOtp.delete(otpKey(email, purpose));
+    return record.payload;
+  }
+
+  async function sendOtpEmail(email, purpose, otp) {
+    const subject = purpose === 'register'
+      ? 'Ma xac minh tai khoan ScriptLab'
+      : 'Ma dat lai mat khau ScriptLab';
+    const text = `Ma OTP cua ban la ${otp}. Ma co hieu luc trong 10 phut.`;
+    if (typeof options.sendOtpEmail === 'function') {
+      await options.sendOtpEmail(email, { subject, text, otp, purpose });
+      return;
+    }
+    if (!mailTransport) {
+      throw Object.assign(new Error('Email chua duoc cau hinh tren may chu. Xem huong dan SMTP trong README.'), { statusCode: 503 });
+    }
+    if (process.env.SMTP_HOST === 'smtp.gmail.com'
+      && process.env.SMTP_PASS
+      && process.env.SMTP_PASS.replace(/\s/g, '').length !== 16) {
+      throw Object.assign(new Error('Cau hinh Gmail dang dung mat khau khong phai App Password. Hay bat xac minh 2 buoc va tao App Password 16 ky tu.'), { statusCode: 503 });
+    }
+    try {
+      await mailTransport.sendMail({
+        from: process.env.SMTP_FROM || process.env.SMTP_USER.trim(),
+        to: email,
+        subject,
+        text,
+        html: `<p>Mã OTP của bạn là:</p><h2 style="letter-spacing:4px">${otp}</h2><p>Mã có hiệu lực trong 10 phút.</p>`
+      });
+    } catch (error) {
+      console.error('SMTP OTP delivery failed:', {
+        code: error.code || 'UNKNOWN',
+        responseCode: Number.isInteger(error.responseCode) ? error.responseCode : null,
+        command: error.command || null
+      });
+      if (error.code === 'EAUTH') {
+        const message = process.env.SMTP_AUTH_TYPE === 'oauth2'
+          ? 'Gmail từ chối OAuth. Hãy cấp lại quyền Gmail OAuth và tạo refresh token mới.'
+          : 'Gmail từ chối xác thực SMTP. Kiểm tra lại cấu hình App Password.';
+        throw Object.assign(new Error(message), { statusCode: 503 });
+      }
+      if (error.code === 'EENVELOPE' || [550, 551, 553].includes(error.responseCode)) {
+        throw Object.assign(new Error('Nhà cung cấp email từ chối địa chỉ nhận. Hãy thử email đang hoạt động; một số hộp thư tạm thời chặn OTP.'), { statusCode: 422 });
+      }
+      throw Object.assign(new Error('Khong the gui email OTP luc nay. Vui long thu lai sau.'), { statusCode: 502 });
+    }
+  }
 
   function userFromRequest(request) {
     const token = parseCookies(request.headers.cookie)[COOKIE_NAME];
@@ -534,6 +677,210 @@ function createServer(options = {}) {
     if (request.method === 'GET' && pathname === '/api/auth/me') {
       const user = userFromRequest(request);
       return sendJson(response, 200, { user: user ? publicUser(user) : null });
+    }
+
+    if (request.method === 'GET' && pathname === '/api/auth/google/url') {
+      const client = googleClient();
+      if (!client || typeof client.generateAuthUrl !== 'function') {
+        return sendJson(response, 503, {
+          error: 'Chưa cấu hình Google OAuth. Tạo file .env bằng backend/scripts/setup-google-oauth.ps1, sau đó khởi động lại server bằng npm start.'
+        });
+      }
+      const state = crypto.randomBytes(24).toString('base64url');
+      googleStates.set(state, Date.now() + 10 * 60 * 1000);
+      const url = client.generateAuthUrl({
+        access_type: 'online',
+        prompt: 'select_account',
+        state,
+        scope: ['openid', 'email', 'profile']
+      });
+      return sendJson(response, 200, { url });
+    }
+
+    if (request.method === 'GET' && pathname === '/api/auth/google/callback') {
+      const state = url.searchParams.get('state') || '';
+      const expiresAt = googleStates.get(state);
+      googleStates.delete(state);
+      if (!expiresAt || expiresAt < Date.now()) {
+        response.writeHead(400, { Location: '/login?google_error=invalid_state' });
+        return response.end();
+      }
+      const code = url.searchParams.get('code');
+      const client = googleClient();
+      if (!code || !client) {
+        response.writeHead(400, { Location: '/login?google_error=missing_code' });
+        return response.end();
+      }
+      try {
+        const { tokens } = await client.getToken(code);
+        client.setCredentials(tokens);
+        let profile = null;
+        if (tokens.id_token && typeof client.verifyIdToken === 'function') {
+          const ticket = await client.verifyIdToken({
+            idToken: tokens.id_token,
+            audience: process.env.GOOGLE_CLIENT_ID
+          });
+          const payload = ticket.getPayload();
+          if (payload?.email_verified) {
+            profile = { email: payload.email, name: payload.name };
+          }
+        }
+        if (!profile && google) {
+          const userInfo = await google.oauth2({ auth: client, version: 'v2' }).userinfo.get();
+          if (userInfo.data?.verified_email) {
+            profile = { email: userInfo.data.email, name: userInfo.data.name };
+          }
+        }
+        if (!profile?.email) {
+          response.writeHead(401, { Location: '/login?google_error=email_not_verified' });
+          return response.end();
+        }
+        const email = profile.email.trim().toLowerCase();
+        let user = users.find((item) => item.email === email);
+        if (!user) {
+          const salt = crypto.randomBytes(16).toString('base64url');
+          const randomPassword = crypto.randomBytes(32).toString('base64url');
+          const passwordHash = `${salt}:${Buffer.from(
+            await scrypt(randomPassword, salt, 64, { N: 16384, r: 8, p: 1, maxmem: 64 * 1024 * 1024 })
+          ).toString('base64url')}`;
+          user = {
+            id: crypto.randomUUID(),
+            name: String(profile.name || email.split('@')[0]).trim().slice(0, 50),
+            email,
+            passwordHash,
+            role: 'student',
+            createdAt: new Date().toISOString()
+          };
+          db.saveUser(user);
+          users.push(user);
+        }
+        response.writeHead(302, {
+          Location: user.role === 'admin' ? '/teacher' : '/home',
+          'Set-Cookie': issueSession(user)
+        });
+        return response.end();
+      } catch (error) {
+        console.error('Lỗi đăng nhập Google:', error);
+        response.writeHead(401, { Location: '/login?google_error=oauth_failed' });
+        return response.end();
+      }
+    }
+
+    if (request.method === 'POST' && pathname === '/api/auth/email-status') {
+      const body = await readJsonBody(request);
+      if (!isRecord(body) || typeof body.email !== 'string') {
+        return sendJson(response, 400, { error: 'Vui lòng nhập địa chỉ email.' });
+      }
+      const email = body.email.trim().toLowerCase();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        return sendJson(response, 400, { error: 'Địa chỉ email không hợp lệ.' });
+      }
+      const exists = users.some((user) => user.email === email);
+      return sendJson(response, 200, { exists, available: !exists });
+    }
+
+    if (request.method === 'POST' && pathname === '/api/auth/register/request-otp') {
+      const body = await readJsonBody(request);
+      if (!isRecord(body)) return sendJson(response, 400, { error: 'Thông tin đăng ký không hợp lệ.' });
+      const name = typeof body.name === 'string' ? body.name.trim() : '';
+      const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
+      const password = typeof body.password === 'string' ? body.password : '';
+      if (name.length < 2 || name.length > 50) {
+        return sendJson(response, 400, { error: 'Họ tên phải có từ 2 đến 50 ký tự.' });
+      }
+      if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        return sendJson(response, 400, { error: 'Địa chỉ email không hợp lệ.' });
+      }
+      if (password.length < 8 || password.length > 128) {
+        return sendJson(response, 400, { error: 'Mật khẩu cần có từ 8 đến 128 ký tự.' });
+      }
+      if (users.some((user) => user.email === email)) {
+        return sendJson(response, 409, { error: 'Email này đã được đăng ký.' });
+      }
+      if (!['student', 'teacher'].includes(body.accountType)) {
+        return sendJson(response, 400, { error: 'Loại tài khoản không hợp lệ.' });
+      }
+      const isAdmin = typeof body.adminSetupKey === 'string' && setupKey.length > 0
+        && Buffer.byteLength(body.adminSetupKey) === Buffer.byteLength(setupKey)
+        && crypto.timingSafeEqual(Buffer.from(body.adminSetupKey), Buffer.from(setupKey));
+      if (body.accountType === 'teacher' && !isAdmin) {
+        return sendJson(response, 403, { error: 'Cần mã mở quyền giáo viên hợp lệ để tạo tài khoản giáo viên.' });
+      }
+      const salt = crypto.randomBytes(16).toString('base64url');
+      const passwordHash = `${salt}:${Buffer.from(
+        await scrypt(password, salt, 64, { N: 16384, r: 8, p: 1, maxmem: 64 * 1024 * 1024 })
+      ).toString('base64url')}`;
+      const otp = createOtp(email, 'register', { name, email, passwordHash, role: isAdmin ? 'admin' : 'student' });
+      await sendOtpEmail(email, 'register', otp);
+      if (users.some((user) => user.email === email)) {
+        pendingOtp.delete(otpKey(email, 'register'));
+        return sendJson(response, 409, { error: 'Email này đã được đăng ký.' });
+      }
+      const user = {
+        id: crypto.randomUUID(),
+        name,
+        email,
+        passwordHash,
+        role: isAdmin ? 'admin' : 'student',
+        createdAt: new Date().toISOString()
+      };
+      db.saveUser(user);
+      users.push(user);
+      return sendJson(response, 200, { ok: true, expiresInSeconds: OTP_TTL_MS / 1000 });
+    }
+
+    if (request.method === 'POST' && pathname === '/api/auth/register/verify-otp') {
+      const body = await readJsonBody(request);
+      if (!isRecord(body) || typeof body.email !== 'string' || typeof body.otp !== 'string') {
+        return sendJson(response, 400, { error: 'Vui lòng nhập email và mã OTP.' });
+      }
+      const email = body.email.trim().toLowerCase();
+      const payload = verifyOtp(email, 'register', body.otp);
+      if (!payload) return sendJson(response, 400, { error: 'Mã OTP không đúng hoặc đã hết hạn.' });
+      const user = users.find((item) => item.email === email);
+      if (!user) return sendJson(response, 404, { error: 'Không tìm thấy tài khoản vừa tạo.' });
+      return sendJson(response, 201, { user: publicUser(user) }, { 'Set-Cookie': issueSession(user) });
+    }
+
+    if (request.method === 'POST' && pathname === '/api/auth/forgot/request-otp') {
+      const body = await readJsonBody(request);
+      if (!isRecord(body) || typeof body.email !== 'string') {
+        return sendJson(response, 400, { error: 'Vui lòng nhập địa chỉ email.' });
+      }
+      const email = body.email.trim().toLowerCase();
+      const user = users.find((item) => item.email === email);
+      if (!user) {
+        return sendJson(response, 404, { error: 'Không tìm thấy tài khoản với email này.' });
+      }
+      const otp = createOtp(email, 'reset', { userId: user.id });
+      await sendOtpEmail(email, 'reset', otp);
+      return sendJson(response, 200, { ok: true, expiresInSeconds: OTP_TTL_MS / 1000 });
+    }
+
+    if (request.method === 'POST' && pathname === '/api/auth/forgot/reset') {
+      const body = await readJsonBody(request);
+      if (!isRecord(body) || typeof body.email !== 'string' || typeof body.otp !== 'string'
+        || typeof body.newPassword !== 'string') {
+        return sendJson(response, 400, { error: 'Vui lòng nhập đầy đủ thông tin đặt lại mật khẩu.' });
+      }
+      if (body.newPassword.length < 8 || body.newPassword.length > 128) {
+        return sendJson(response, 400, { error: 'Mật khẩu cần có từ 8 đến 128 ký tự.' });
+      }
+      const email = body.email.trim().toLowerCase();
+      const payload = verifyOtp(email, 'reset', body.otp);
+      if (!payload) return sendJson(response, 400, { error: 'Mã OTP không đúng hoặc đã hết hạn.' });
+      const account = users.find((item) => item.id === payload.userId);
+      if (!account) return sendJson(response, 404, { error: 'Không tìm thấy tài khoản.' });
+      const salt = crypto.randomBytes(16).toString('base64url');
+      const passwordHash = `${salt}:${Buffer.from(
+        await scrypt(body.newPassword, salt, 64, { N: 16384, r: 8, p: 1, maxmem: 64 * 1024 * 1024 })
+      ).toString('base64url')}`;
+      db.saveUser({ ...account, passwordHash });
+      account.passwordHash = passwordHash;
+      for (const [token, session] of sessions) {
+        if (session.userId === account.id) sessions.delete(token);
+      }
+      return sendJson(response, 200, { ok: true });
     }
 
     if (request.method === 'POST' && pathname === '/api/auth/register') {
@@ -943,6 +1290,16 @@ function validateExam(body) {
 
 if (require.main === module) {
   const port = Number(process.env.PORT) || 3000;
+  const smtpConfigured = process.env.SMTP_HOST && process.env.SMTP_USER
+    && (process.env.SMTP_PASS || (
+      process.env.SMTP_AUTH_TYPE === 'oauth2'
+      && (process.env.GMAIL_CLIENT_ID || process.env.GOOGLE_CLIENT_ID)
+      && (process.env.GMAIL_CLIENT_SECRET || process.env.GOOGLE_CLIENT_SECRET)
+      && process.env.GMAIL_REFRESH_TOKEN
+    ));
+  if (!smtpConfigured) {
+    console.warn('Canh bao: chua cau hinh SMTP. Chuc nang gui OTP email chua kich hoat.');
+  }
   createServer().listen(port, () => {
     console.log(`Hệ thống thi trắc nghiệm đang chạy tại http://localhost:${port}`);
   });

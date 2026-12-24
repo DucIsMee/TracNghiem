@@ -158,7 +158,8 @@
           <label>Email<input name="email" type="email" autocomplete="email" maxlength="254" placeholder="ban@email.com" required></label>
           <label>Mật khẩu<input name="password" type="password" autocomplete="new-password" minlength="8" maxlength="128" placeholder="Ít nhất 8 ký tự" required></label>
           <label>Mã mở quyền giáo viên <span class="optional-label">(nếu được cấp)</span><input name="adminSetupKey" type="password" autocomplete="off" placeholder="Để trống nếu là học viên"></label>
-          <button class="button button-primary button-full auth-submit" type="submit">Tạo tài khoản <span>→</span></button>
+          <label id="registerOtpField" class="hidden">Mã OTP<input name="otp" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code"></label>
+          <button class="button button-primary button-full auth-submit" id="registerDialogSubmit" type="submit">Gửi mã xác minh <span>→</span></button>
         </form>
       </div>
     </dialog>

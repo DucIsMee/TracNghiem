@@ -1,0 +1,52 @@
+[
+  {
+    "id": "1e8410ed-4c86-40ad-940c-63000129431f",
+    "userId": "23534121-40a0-4e7b-980c-e2652d278641",
+    "studentName": "test1",
+    "examId": "nodejs-nen-tang",
+    "examTitle": "Node.js nền tảng",
+    "score": 40,
+    "correctCount": 2,
+    "totalQuestions": 5,
+    "answers": {
+      "node1": "b",
+      "node2": "c",
+      "node3": "d",
+      "node4": "b",
+      "node5": "d"
+    },
+    "review": [
+      {
+        "questionId": "node1",
+        "selectedOptionId": "b",
+        "correctOptionId": "b",
+        "isCorrect": true
+      },
+      {
+        "questionId": "node2",
+        "selectedOptionId": "c",
+        "correctOptionId": "c",
+        "isCorrect": true
+      },
+      {
+        "questionId": "node3",
+        "selectedOptionId": "d",
+        "correctOptionId": "b",
+        "isCorrect": false
+      },
+      {
+        "questionId": "node4",
+        "selectedOptionId": "b",
+        "correctOptionId": "a",
+        "isCorrect": false
+      },
+      {
+        "questionId": "node5",
+        "selectedOptionId": "d",
+        "correctOptionId": "c",
+        "isCorrect": false
+      }
+    ],
+    "submittedAt": "2026-12-22T16:45:13.664Z"
+  }
+]

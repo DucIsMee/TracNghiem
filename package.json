@@ -3,11 +3,17 @@
   "version": "1.0.0",
   "private": true,
   "description": "Hệ thống thi trắc nghiệm trực tuyến cho môn Ngôn ngữ kịch bản",
-  "main": "server.js",
+  "main": "backend/server.js",
   "scripts": {
-    "start": "node server.js",
-    "dev": "node --watch server.js",
-    "test": "node --test"
+    "start": "node backend/server.js",
+    "dev": "node --watch backend/server.js",
+    "test": "node --test backend/test",
+    "get-oauth-token": "node backend/scripts/get-token.js"
+  },
+  "dependencies": {
+    "dotenv": "^18.0.10",
+    "googleapis": "^191.0.0",
+    "nodemailer": "^7.0.12"
   },
   "engines": {
     "node": ">=22.13"

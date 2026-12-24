@@ -21,8 +21,11 @@ async function startTestServer(t, options = {}) {
   fs.copyFileSync(path.join(__dirname, '..', 'data', 'exams.json'), path.join(dataDir, 'exams.json'));
   const server = createServer({
     dataDir,
-    publicDir: path.join(__dirname, '..', 'public'),
-    adminSetupKey: options.adminSetupKey || ''
+    publicDir: path.join(__dirname, '..', '..', 'frontend'),
+    adminSetupKey: options.adminSetupKey || '',
+    googleOAuth: options.googleOAuth,
+    mailTransport: options.mailTransport,
+    sendOtpEmail: options.sendOtpEmail
   });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   t.after(async () => {
@@ -99,6 +102,13 @@ function makeDocx(paragraphs) {
   return Buffer.concat([localEntry, centralDirectory, endRecord]);
 }
 
+test('reports when Google sign-in is not configured', async (t) => {
+  const { baseUrl } = await startTestServer(t, { googleOAuth: false });
+  const response = await fetch(`${baseUrl}/api/auth/google/url`);
+  assert.equal(response.status, 503);
+  assert.match((await response.json()).error, /Chưa cấu hình Google OAuth/);
+});
+
 test('serves exam details without revealing correct answers', async (t) => {
   const { baseUrl } = await startTestServer(t);
   const response = await fetch(`${baseUrl}/api/exams/javascript-co-ban`);
@@ -111,12 +121,26 @@ test('serves exam details without revealing correct answers', async (t) => {
 
 test('registers accounts, enforces unique email, and supports login/logout', async (t) => {
   const { baseUrl, dataDir } = await startTestServer(t);
+  const newEmailStatus = await fetch(`${baseUrl}/api/auth/email-status`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email: 'minh@example.com' })
+  });
+  assert.deepEqual(await newEmailStatus.json(), { exists: false, available: true });
+
   const registered = await register(baseUrl);
 
   assert.equal(registered.response.status, 201);
   assert.equal(registered.payload.user.role, 'student');
   assert.match(registered.response.headers.get('set-cookie'), /HttpOnly/);
   assert.equal(readDatabase(dataDir, 'loadUsers')[0].passwordHash.includes('password-123'), false);
+
+  const takenEmailStatus = await fetch(`${baseUrl}/api/auth/email-status`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email: 'minh@example.com' })
+  });
+  assert.deepEqual(await takenEmailStatus.json(), { exists: true, available: false });
 
   const duplicate = await register(baseUrl);
   assert.equal(duplicate.response.status, 409);
@@ -652,4 +676,88 @@ test('imports old JSON data once and keeps everything after a restart', async (t
   assert.equal(second.loadExams()[2].title, 'Đã đổi tên');
   assert.equal(second.loadAttempts().length, 2);
   second.close();
+});
+
+test('verifies registration and password reset with email OTP', async (t) => {
+  let deliveredOtp = '';
+  let deliveredPurpose = '';
+  const context = await startTestServer(t, {
+    sendOtpEmail: async (_email, payload) => {
+      deliveredOtp = payload.otp;
+      deliveredPurpose = payload.purpose;
+    }
+  });
+
+  const requestRegister = await fetch(`${context.baseUrl}/api/auth/register/request-otp`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      name: 'OTP Student',
+      email: 'otp.student@example.com',
+      password: 'OTPpass123!',
+      accountType: 'student'
+    })
+  });
+  assert.equal(requestRegister.status, 200);
+  assert.equal(deliveredPurpose, 'register');
+  assert.equal(readDatabase(context.dataDir, 'loadUsers').some((user) => user.email === 'otp.student@example.com'), true);
+
+  const verifyRegister = await fetch(`${context.baseUrl}/api/auth/register/verify-otp`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email: 'otp.student@example.com', otp: deliveredOtp })
+  });
+  assert.equal(verifyRegister.status, 201);
+
+  const requestReset = await fetch(`${context.baseUrl}/api/auth/forgot/request-otp`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email: 'otp.student@example.com' })
+  });
+  assert.equal(requestReset.status, 200);
+  assert.equal(deliveredPurpose, 'reset');
+
+  const reset = await fetch(`${context.baseUrl}/api/auth/forgot/reset`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      email: 'otp.student@example.com',
+      otp: deliveredOtp,
+      newPassword: 'NewOTPpass123!'
+    })
+  });
+  assert.equal(reset.status, 200);
+
+  const login = await fetch(`${context.baseUrl}/api/auth/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      email: 'otp.student@example.com',
+      password: 'NewOTPpass123!',
+      accountType: 'student'
+    })
+  });
+  assert.equal(login.status, 200);
+});
+
+test('reports rejected temporary recipient addresses when SMTP refuses delivery', async (t) => {
+  const context = await startTestServer(t, {
+    mailTransport: {
+      sendMail: async () => {
+        throw Object.assign(new Error('recipient rejected'), { code: 'EENVELOPE', responseCode: 550 });
+      }
+    }
+  });
+  const response = await fetch(`${context.baseUrl}/api/auth/register/request-otp`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      name: 'Temporary Inbox',
+      email: 'person@disposable.example',
+      password: 'OTPpass123!',
+      accountType: 'student'
+    })
+  });
+  assert.equal(response.status, 422);
+  assert.match((await response.json()).error, /một số hộp thư tạm thời chặn OTP/);
 });

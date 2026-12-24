@@ -15,6 +15,8 @@ const state = {
   submitting: false
 };
 
+let registerDialogOtpPending = false;
+
 const views = {
   dashboard: document.querySelector('#dashboardView'),
   exams: document.querySelector('#examsView'),
@@ -221,6 +223,10 @@ function openAuthDialog(mode = 'login') {
 
 function setAuthMode(mode) {
   const isLogin = mode === 'login';
+  registerDialogOtpPending = false;
+  document.querySelector('#registerOtpField').classList.add('hidden');
+  document.querySelector('#registerForm').elements.namedItem('otp').required = false;
+  document.querySelector('#registerDialogSubmit').innerHTML = 'Gửi mã xác minh <span>→</span>';
   document.querySelector('#authTitle').textContent = isLogin ? 'Chào mừng trở lại' : 'Tạo tài khoản mới';
   document.querySelector('#authDescription').textContent = isLogin
     ? 'Đăng nhập để làm bài và theo dõi kết quả của bạn.'
@@ -675,14 +681,27 @@ document.querySelector('#registerForm').addEventListener('submit', async (event)
   const formElement = event.currentTarget;
   const form = new FormData(formElement);
   try {
-    const { user } = await api('/api/auth/register', {
+    if (!registerDialogOtpPending) {
+      await api('/api/auth/register/request-otp', {
+        method: 'POST',
+        body: JSON.stringify({
+          name: form.get('name'),
+          email: form.get('email'),
+          password: form.get('password'),
+          accountType: form.get('adminSetupKey') ? 'teacher' : 'student',
+          adminSetupKey: form.get('adminSetupKey')
+        })
+      });
+      registerDialogOtpPending = true;
+      document.querySelector('#registerOtpField').classList.remove('hidden');
+      formElement.elements.namedItem('otp').required = true;
+      document.querySelector('#registerDialogSubmit').innerHTML = 'Xác minh & đăng nhập <span>→</span>';
+      showToast('Tài khoản đã được ghi vào máy chủ. Mã OTP đã được gửi đến email.');
+      return;
+    }
+    const { user } = await api('/api/auth/register/verify-otp', {
       method: 'POST',
-      body: JSON.stringify({
-        name: form.get('name'),
-        email: form.get('email'),
-        password: form.get('password'),
-        adminSetupKey: form.get('adminSetupKey')
-      })
+      body: JSON.stringify({ email: form.get('email'), otp: form.get('otp') })
     });
     formElement.reset();
     await afterAuthentication(user);

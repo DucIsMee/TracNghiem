@@ -1,2 +1,6 @@
 node_modules/
 data/*.db
+backend/data/*.db
+.env
+.env.*
+!.env.example

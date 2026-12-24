@@ -854,6 +854,48 @@ button { cursor: pointer; }
 }
 .login-form { display: grid; gap: 12px; }
 .login-submit { min-height: 40px; margin-top: 4px; }
+.google-login-button {
+  display: flex;
+  width: 100%;
+  min-height: 42px;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin: 12px 0;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  color: #202124;
+  background: var(--white);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.google-login-button:hover { background: var(--bg); }
+.google-logo {
+  color: #4285f4;
+  font-size: 18px;
+  font-weight: 800;
+}
+.login-email-hint {
+  min-height: 18px;
+  margin: -6px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+.login-email-hint.available { color: #198754; }
+.login-email-hint.taken { color: var(--danger); }
+.forgot-password-button {
+  width: fit-content;
+  padding: 0;
+  border: 0;
+  color: var(--primary);
+  background: transparent;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.forgot-password-button:hover { text-decoration: underline; }
+.login-form h3 { margin: 0 0 4px; font-size: 18px; }
 .teacher-access { padding: 10px; border: 1px solid var(--line); border-radius: 4px; background: var(--bg); }
 .login-error {
   margin: 12px 0 0;
@@ -863,6 +905,14 @@ button { cursor: pointer; }
   color: var(--danger);
   background: var(--danger-soft);
   font-size: 13px;
+}
+.login-error.login-notice {
+  border-color: #198754;
+  color: #198754;
+  background: #edf7f0;
+}
+.forgot-password-button {
+  align-self: flex-start;
 }
 .login-privacy { margin: 16px 0 0; color: var(--muted); font-size: 12px; }
 .login-mobile-footer { display: block; margin-top: 20px; text-align: center; color: var(--muted); font-size: 12px; }
