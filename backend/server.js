@@ -387,6 +387,25 @@ function createServer(options = {}) {
     return record.payload;
   }
 
+  function removeUserFromRuntime(userId) {
+    db.deleteUser(userId);
+    for (const [token, session] of sessions) {
+      if (session.userId === userId) sessions.delete(token);
+    }
+    for (let index = users.length - 1; index >= 0; index -= 1) {
+      if (users[index].id === userId) users.splice(index, 1);
+    }
+    for (let index = attempts.length - 1; index >= 0; index -= 1) {
+      if (attempts[index].userId === userId) attempts.splice(index, 1);
+    }
+    for (let index = examSessions.length - 1; index >= 0; index -= 1) {
+      if (examSessions[index].userId === userId) examSessions.splice(index, 1);
+    }
+    exams.forEach((exam) => {
+      if (exam.createdBy === userId) exam.createdBy = null;
+    });
+  }
+
   async function sendOtpEmail(email, purpose, otp) {
     const subject = purpose === 'register'
       ? 'Ma xac minh tai khoan ScriptLab'
@@ -636,6 +655,27 @@ function createServer(options = {}) {
       pathname = '/login.html';
     }
 
+    if (request.method === 'GET' && pathname === '/account') {
+      if (!user) {
+        response.writeHead(302, { Location: '/login' });
+        return response.end();
+      }
+      pathname = '/account.html';
+    }
+
+    if (request.method === 'GET' && pathname === '/teacher/accounts') {
+      if (!user || user.role !== 'admin') {
+        response.writeHead(302, { Location: user ? '/home' : '/login' });
+        return response.end();
+      }
+      pathname = '/account.html';
+    }
+
+    if (request.method === 'GET' && pathname === '/account.html' && !user) {
+      response.writeHead(302, { Location: '/login' });
+      return response.end();
+    }
+
     const studentPages = new Set(['/home', '/exams', '/assignments', '/history']);
     if (request.method === 'GET' && studentPages.has(pathname)) {
       if (!user) {
@@ -677,6 +717,142 @@ function createServer(options = {}) {
     if (request.method === 'GET' && pathname === '/api/auth/me') {
       const user = userFromRequest(request);
       return sendJson(response, 200, { user: user ? publicUser(user) : null });
+    }
+
+    if (request.method === 'GET' && pathname === '/api/account') {
+      const account = requireUser(request, response);
+      if (!account) return;
+      return sendJson(response, 200, {
+        account: { ...publicUser(account), createdAt: account.createdAt || null }
+      });
+    }
+
+    if (request.method === 'PUT' && pathname === '/api/account/profile') {
+      const account = requireUser(request, response);
+      if (!account) return;
+      const body = await readJsonBody(request);
+      const name = isRecord(body) && typeof body.name === 'string' ? body.name.trim() : '';
+      if (name.length < 2 || name.length > 50) {
+        return sendJson(response, 400, { error: 'Họ tên phải có từ 2 đến 50 ký tự.' });
+      }
+      account.name = name;
+      db.updateUser(account);
+      return sendJson(response, 200, { account: publicUser(account) });
+    }
+
+    if (request.method === 'POST' && pathname === '/api/account/email/request-otp') {
+      const account = requireUser(request, response);
+      if (!account) return;
+      const body = await readJsonBody(request);
+      if (!isRecord(body) || typeof body.email !== 'string') {
+        return sendJson(response, 400, { error: 'Vui lòng nhập email mới.' });
+      }
+      const email = body.email.trim().toLowerCase();
+      if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        return sendJson(response, 400, { error: 'Địa chỉ email không hợp lệ.' });
+      }
+      if (email === account.email) return sendJson(response, 400, { error: 'Email này đang được dùng cho tài khoản.' });
+      if (users.some((item) => item.email === email)) {
+        return sendJson(response, 409, { error: 'Email này đã được đăng ký.' });
+      }
+      const otp = createOtp(email, 'account-email', { userId: account.id, email });
+      await sendOtpEmail(email, 'register', otp);
+      return sendJson(response, 200, { ok: true, expiresInSeconds: OTP_TTL_MS / 1000 });
+    }
+
+    if (request.method === 'POST' && pathname === '/api/account/email/verify-otp') {
+      const account = requireUser(request, response);
+      if (!account) return;
+      const body = await readJsonBody(request);
+      if (!isRecord(body) || typeof body.email !== 'string' || typeof body.otp !== 'string') {
+        return sendJson(response, 400, { error: 'Vui lòng nhập email mới và mã OTP.' });
+      }
+      const email = body.email.trim().toLowerCase();
+      const payload = verifyOtp(email, 'account-email', body.otp);
+      if (!payload || payload.userId !== account.id || payload.email !== email) {
+        return sendJson(response, 400, { error: 'Mã OTP không đúng hoặc đã hết hạn.' });
+      }
+      if (users.some((item) => item.id !== account.id && item.email === email)) {
+        return sendJson(response, 409, { error: 'Email này đã được đăng ký.' });
+      }
+      account.email = email;
+      db.updateUser(account);
+      return sendJson(response, 200, { account: publicUser(account) });
+    }
+
+    if (request.method === 'DELETE' && pathname === '/api/account') {
+      const account = requireUser(request, response);
+      if (!account) return;
+      const body = await readJsonBody(request);
+      if (!isRecord(body) || typeof body.confirmEmail !== 'string'
+        || body.confirmEmail.trim().toLowerCase() !== account.email) {
+        return sendJson(response, 400, { error: 'Nhập chính xác email tài khoản để xác nhận xóa.' });
+      }
+      if (account.role === 'admin' && users.filter((item) => item.role === 'admin').length <= 1) {
+        return sendJson(response, 409, { error: 'Không thể xóa tài khoản quản trị viên cuối cùng.' });
+      }
+      removeUserFromRuntime(account.id);
+      return sendJson(response, 200, { ok: true }, {
+        'Set-Cookie': `${COOKIE_NAME}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0${process.env.NODE_ENV === 'production' ? '; Secure' : ''}`
+      });
+    }
+
+    if (request.method === 'GET' && pathname === '/api/admin/users') {
+      const admin = requireAdmin(request, response);
+      if (!admin) return;
+      return sendJson(response, 200, {
+        users: users.map(({ id, name, email, role, createdAt }) => ({ id, name, email, role, createdAt }))
+      });
+    }
+
+    const managedUserMatch = pathname.match(/^\/api\/admin\/users\/([^/]+)$/);
+    if (managedUserMatch && ['PUT', 'DELETE'].includes(request.method)) {
+      const admin = requireAdmin(request, response);
+      if (!admin) return;
+      let userId;
+      try {
+        userId = decodeURIComponent(managedUserMatch[1]);
+      } catch {
+        return sendJson(response, 400, { error: 'Mã tài khoản không hợp lệ.' });
+      }
+      const target = users.find((item) => item.id === userId);
+      if (!target) return sendJson(response, 404, { error: 'Không tìm thấy tài khoản.' });
+      if (request.method === 'PUT') {
+        const body = await readJsonBody(request);
+        const name = isRecord(body) && typeof body.name === 'string' ? body.name.trim() : '';
+        const email = isRecord(body) && typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
+        const role = isRecord(body) ? body.role : '';
+        if (name.length < 2 || name.length > 50) {
+          return sendJson(response, 400, { error: 'Họ tên phải có từ 2 đến 50 ký tự.' });
+        }
+        if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+          return sendJson(response, 400, { error: 'Địa chỉ email không hợp lệ.' });
+        }
+        if (!['student', 'admin'].includes(role)) {
+          return sendJson(response, 400, { error: 'Vai trò tài khoản không hợp lệ.' });
+        }
+        if (users.some((item) => item.id !== target.id && item.email === email)) {
+          return sendJson(response, 409, { error: 'Email này đã được đăng ký.' });
+        }
+        if (target.role === 'admin' && role !== 'admin'
+          && users.filter((item) => item.role === 'admin').length <= 1) {
+          return sendJson(response, 409, { error: 'Không thể hạ quyền quản trị viên cuối cùng.' });
+        }
+        if (target.id === admin.id && role !== 'admin') {
+          return sendJson(response, 409, { error: 'Không thể tự hạ quyền từ trang quản trị.' });
+        }
+        Object.assign(target, { name, email, role });
+        db.updateUser(target);
+        return sendJson(response, 200, { user: publicUser(target) });
+      }
+      if (target.id === admin.id) {
+        return sendJson(response, 409, { error: 'Không thể xóa tài khoản đang đăng nhập từ trang quản trị.' });
+      }
+      if (target.role === 'admin' && users.filter((item) => item.role === 'admin').length <= 1) {
+        return sendJson(response, 409, { error: 'Không thể xóa tài khoản quản trị viên cuối cùng.' });
+      }
+      removeUserFromRuntime(target.id);
+      return sendJson(response, 200, { ok: true });
     }
 
     if (request.method === 'GET' && pathname === '/api/auth/google/url') {

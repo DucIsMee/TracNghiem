@@ -761,3 +761,78 @@ test('reports rejected temporary recipient addresses when SMTP refuses delivery'
   assert.equal(response.status, 422);
   assert.match((await response.json()).error, /một số hộp thư tạm thời chặn OTP/);
 });
+
+test('lets users update profile and verify an email change with OTP', async (t) => {
+  let deliveredOtp = '';
+  const { baseUrl } = await startTestServer(t, {
+    sendOtpEmail: async (_email, payload) => { deliveredOtp = payload.otp; }
+  });
+  const student = await register(baseUrl);
+  const headers = authHeaders(student.cookie, true);
+  const profile = await fetch(`${baseUrl}/api/account/profile`, {
+    method: 'PUT',
+    headers,
+    body: JSON.stringify({ name: 'Updated Student' })
+  });
+  assert.equal(profile.status, 200);
+  assert.equal((await profile.json()).account.name, 'Updated Student');
+
+  const request = await fetch(`${baseUrl}/api/account/email/request-otp`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ email: 'updated@example.com' })
+  });
+  assert.equal(request.status, 200);
+  const verify = await fetch(`${baseUrl}/api/account/email/verify-otp`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ email: 'updated@example.com', otp: deliveredOtp })
+  });
+  assert.equal(verify.status, 200);
+  assert.equal((await verify.json()).account.email, 'updated@example.com');
+});
+
+test('admin can manage accounts and deleting a user removes their results', async (t) => {
+  const { baseUrl, dataDir } = await startTestServer(t, { adminSetupKey: 'teacher-secret' });
+  const admin = await register(baseUrl, {
+    name: 'Teacher',
+    email: 'teacher@example.com',
+    accountType: 'teacher',
+    adminSetupKey: 'teacher-secret'
+  });
+  const student = await register(baseUrl, { email: 'student@example.com' });
+  const adminHeaders = authHeaders(admin.cookie, true);
+  const userHeaders = authHeaders(student.cookie, true);
+  const selfPage = await fetch(`${baseUrl}/account`, { headers: authHeaders(student.cookie) });
+  assert.equal(selfPage.status, 200);
+  assert.match(await selfPage.text(), /Quản lý tài khoản/);
+  const adminPage = await fetch(`${baseUrl}/teacher/accounts`, { headers: authHeaders(admin.cookie) });
+  assert.equal(adminPage.status, 200);
+
+  const studentAttempts = await fetch(`${baseUrl}/api/attempts`, {
+    method: 'POST',
+    headers: userHeaders,
+    body: JSON.stringify({
+      examId: 'javascript-co-ban',
+      answers: { js1: 'b', js2: 'c', js3: 'a', js4: 'd' }
+    })
+  });
+  assert.equal(studentAttempts.status, 201);
+
+  const list = await fetch(`${baseUrl}/api/admin/users`, { headers: authHeaders(student.cookie) });
+  assert.equal(list.status, 403);
+  const updated = await fetch(`${baseUrl}/api/admin/users/${encodeURIComponent(student.payload.user.id)}`, {
+    method: 'PUT',
+    headers: adminHeaders,
+    body: JSON.stringify({ name: 'Managed Student', email: 'managed@example.com', role: 'student' })
+  });
+  assert.equal(updated.status, 200);
+
+  const deleted = await fetch(`${baseUrl}/api/admin/users/${encodeURIComponent(student.payload.user.id)}`, {
+    method: 'DELETE',
+    headers: authHeaders(admin.cookie)
+  });
+  assert.equal(deleted.status, 200);
+  assert.equal(readDatabase(dataDir, 'loadUsers').some((user) => user.id === student.payload.user.id), false);
+  assert.equal(readDatabase(dataDir, 'loadAttempts').some((attempt) => attempt.userId === student.payload.user.id), false);
+});

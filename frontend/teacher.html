@@ -10,6 +10,7 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="/styles.css">
+    <script src="/theme.js" defer></script>
     <script src="/password-visibility.js" defer></script>
     <script src="/teacher.js" defer></script>
     <script src="/password.js" defer></script>
@@ -26,6 +27,7 @@
           <a class="teacher-nav-link" href="/teacher/dashboard" data-teacher-page="dashboard"><span>⌂</span> Tổng quan</a>
           <a class="teacher-nav-link" href="/teacher/exams" data-teacher-page="exams"><span>▤</span> Quản lý đề thi</a>
           <a class="teacher-nav-link" href="/teacher/results" data-teacher-page="results"><span>◷</span> Kết quả học viên</a>
+          <a class="teacher-nav-link" href="/teacher/accounts"><span>⚙</span> Quản lý tài khoản</a>
         </nav>
         <div class="teacher-sidebar-bottom">
           <div class="teacher-sidebar-note"><span>✦</span><strong>Không gian giáo viên</strong><p>Tạo đề luyện tập và theo dõi kết quả của lớp học tại đây.</p></div>
@@ -34,7 +36,19 @@
       <main class="teacher-main">
         <header class="teacher-topbar">
           <div class="teacher-breadcrumb">Không gian giảng dạy <span>/</span> <strong id="teacherBreadcrumb">Tổng quan</strong></div>
-          <div class="teacher-account"><span class="teacher-avatar">GV</span><span id="teacherName">Giáo viên</span><button id="passwordButton" type="button">Đổi mật khẩu</button><button id="teacherLogout" type="button">Đăng xuất</button></div>
+          <div class="teacher-account">
+            <div class="teacher-user-menu">
+              <button class="teacher-user-toggle" id="teacherUserToggle" type="button" aria-haspopup="true" aria-expanded="false">
+                <span class="teacher-avatar">GV</span><span id="teacherName">Giáo viên</span><span aria-hidden="true">⌄</span>
+              </button>
+              <div class="teacher-user-dropdown hidden" id="teacherUserDropdown" role="menu">
+                <a href="/account" role="menuitem">Quản lý tài khoản</a>
+                <a href="/teacher/accounts" role="menuitem">Quản lý người dùng</a>
+                <button id="passwordButton" type="button" role="menuitem">Đổi mật khẩu</button>
+                <button id="teacherLogout" type="button" role="menuitem">Đăng xuất</button>
+              </div>
+            </div>
+          </div>
         </header>
         <div class="teacher-content">
           <section class="teacher-page-section" id="teacherDashboard">

@@ -109,6 +109,10 @@ npm test
 - `POST /api/auth/email-status` — kiểm tra email đã tồn tại hay còn mới trước khi gửi OTP đăng ký.
 - `POST /api/auth/login` và `POST /api/auth/logout` — đăng nhập và đăng xuất bằng cookie phiên HTTP-only.
 - `GET /api/auth/me` — thông tin tài khoản hiện tại.
+- `GET /api/account`, `PUT /api/account/profile` — xem thông tin và cập nhật họ tên tài khoản của mình.
+- `POST /api/account/email/request-otp`, `POST /api/account/email/verify-otp` — đổi email sau khi xác minh OTP.
+- `DELETE /api/account` — xóa tài khoản và lịch sử thi sau khi xác nhận email.
+- `GET /api/admin/users`, `PUT/DELETE /api/admin/users/:id` — quản lý tài khoản người dùng; chỉ giáo viên.
 - `POST /api/exams` và `DELETE /api/exams/:id` — tạo/xóa đề; chỉ giáo viên được phép.
 - `POST /api/exams/parse` — phân tích DOCX/TXT thành bản nháp; chỉ giáo viên được phép.
 - `POST /api/attempts` — chấm và lưu kết quả cho tài khoản đang đăng nhập; body gồm `examId`, `answers`.
@@ -120,6 +124,8 @@ npm test
 - `/home` — tổng quan thống kê bài thi của học viên.
 - `/assignments`, `/exams`, `/history` — đề từ giáo viên, kho đề và lịch sử thi.
 - `/teacher/dashboard`, `/teacher/exams`, `/teacher/results` — tổng quan, quản lý đề và kết quả học viên. Các trang giáo viên được bảo vệ ở máy chủ.
+- `/account` — cập nhật họ tên, đổi email qua OTP, đổi mật khẩu hoặc xóa tài khoản và dữ liệu liên quan.
+- `/teacher/accounts` — giáo viên quản lý danh sách tài khoản, thông tin, vai trò và xóa tài khoản.
 
 Phiên đăng nhập web được lưu trong bộ nhớ server và cần đăng nhập lại sau khi khởi động lại ứng dụng.
 

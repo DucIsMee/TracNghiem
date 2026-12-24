@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#f8f9fa">
+    <title>Quản lý tài khoản — ScriptLab</title>
+    <link rel="stylesheet" href="/styles.css">
+    <script src="/theme.js" defer></script>
+    <script src="/password-visibility.js" defer></script>
+    <script src="/account.js" defer></script>
+  </head>
+  <body class="account-page">
+    <main class="account-layout">
+      <header class="account-page-header">
+        <a class="brand" href="/home" aria-label="ScriptLab">
+          <span class="brand-mark" aria-hidden="true">&lt;/&gt;</span>
+          <span>script<span class="brand-accent">lab</span></span>
+        </a>
+        <a class="text-button" id="backLink" href="/home">Quay lại</a>
+      </header>
+      <section class="account-intro">
+        <span class="eyebrow muted-eyebrow">CÀI ĐẶT CÁ NHÂN</span>
+        <h1>Quản lý tài khoản</h1>
+        <p>Cập nhật thông tin, bảo vệ tài khoản hoặc xóa dữ liệu của bạn.</p>
+      </section>
+      <p class="account-message hidden" id="accountMessage" role="status" aria-live="polite"></p>
+
+      <section class="account-card">
+        <h2>Thông tin cá nhân</h2>
+        <form id="profileForm" class="account-form">
+          <label>Họ và tên<input name="name" minlength="2" maxlength="50" autocomplete="name" required></label>
+          <label>Email hiện tại<input name="currentEmail" type="email" readonly></label>
+          <button class="button button-primary" type="submit">Lưu họ tên</button>
+        </form>
+        <form id="emailForm" class="account-form account-subform">
+          <label>Email mới<input name="email" type="email" maxlength="254" autocomplete="email" placeholder="email-moi@example.com" required></label>
+          <label id="emailOtpField" class="hidden">Mã OTP<input name="otp" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code"></label>
+          <button class="button button-outline" id="emailSubmit" type="submit">Gửi OTP đổi email</button>
+        </form>
+      </section>
+
+      <section class="account-card">
+        <h2>Đổi mật khẩu</h2>
+        <p class="account-help">Nếu bạn đăng nhập bằng Google và chưa có mật khẩu, hãy dùng chức năng “Quên mật khẩu” ở trang đăng nhập để tạo mật khẩu.</p>
+        <form id="passwordForm" class="account-form">
+          <label>Mật khẩu hiện tại<input name="currentPassword" type="password" minlength="8" maxlength="128" autocomplete="current-password" required></label>
+          <label>Mật khẩu mới<input name="newPassword" type="password" minlength="8" maxlength="128" autocomplete="new-password" required></label>
+          <label>Nhập lại mật khẩu mới<input name="confirmPassword" type="password" minlength="8" maxlength="128" autocomplete="new-password" required></label>
+          <button class="button button-primary" type="submit">Cập nhật mật khẩu</button>
+        </form>
+      </section>
+
+      <section class="account-card account-danger-card">
+        <h2>Xóa tài khoản</h2>
+        <p>Thao tác này xóa tài khoản, kết quả thi, câu trả lời và phiên làm bài. Không thể hoàn tác.</p>
+        <form id="deleteAccountForm" class="account-form">
+          <label>Nhập email tài khoản để xác nhận<input name="confirmEmail" type="email" autocomplete="email" required></label>
+          <button class="button button-danger" type="submit">Xóa tài khoản của tôi</button>
+        </form>
+      </section>
+
+      <section class="account-card hidden" id="adminUsersCard">
+        <h2>Quản lý người dùng</h2>
+        <p class="account-help">Chỉ quản trị viên mới có thể sửa vai trò hoặc xóa tài khoản người dùng khác.</p>
+        <div class="account-users-list" id="accountUsersList"></div>
+      </section>
+      <footer class="account-footer">ScriptLab · Ngôn ngữ kịch bản</footer>
+    </main>
+  </body>
+</html>

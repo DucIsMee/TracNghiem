@@ -410,6 +410,27 @@ document.querySelector('#teacherLogout').addEventListener('click', async () => {
   }
 });
 
+document.querySelector('#teacherUserToggle').addEventListener('click', () => {
+  const toggle = document.querySelector('#teacherUserToggle');
+  const dropdown = document.querySelector('#teacherUserDropdown');
+  const isOpen = toggle.getAttribute('aria-expanded') === 'true';
+  toggle.setAttribute('aria-expanded', String(!isOpen));
+  dropdown.classList.toggle('hidden', isOpen);
+});
+document.addEventListener('click', (event) => {
+  const menu = document.querySelector('.teacher-user-menu');
+  if (!menu.contains(event.target)) {
+    document.querySelector('#teacherUserToggle').setAttribute('aria-expanded', 'false');
+    document.querySelector('#teacherUserDropdown').classList.add('hidden');
+  }
+});
+document.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape') {
+    document.querySelector('#teacherUserToggle').setAttribute('aria-expanded', 'false');
+    document.querySelector('#teacherUserDropdown').classList.add('hidden');
+  }
+});
+
 renderQuestionPreview(importedQuestions);
 setTeacherPage();
 Promise.all([api('/api/auth/me'), reloadTeacherData()])

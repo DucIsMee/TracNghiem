@@ -161,17 +161,19 @@ function renderFilters() {
 
 function renderAccount() {
   const accountButton = document.querySelector('#accountButton');
-  document.querySelector('#passwordButton').classList.toggle('hidden', !state.currentUser);
-  const logoutButton = document.querySelector('#logoutButton');
+  const userMenu = document.querySelector('#userMenu');
   if (!state.currentUser) {
     accountButton.textContent = 'Đăng nhập';
     accountButton.title = 'Đăng nhập / tạo tài khoản';
-    logoutButton.classList.add('hidden');
+    accountButton.classList.remove('hidden');
+    userMenu.classList.add('hidden');
     return;
   }
-  accountButton.textContent = state.currentUser.name;
-  accountButton.title = `${state.currentUser.email} · ${state.currentUser.role === 'admin' ? 'Giáo viên' : 'Học viên'}`;
-  logoutButton.classList.remove('hidden');
+  accountButton.classList.add('hidden');
+  userMenu.classList.remove('hidden');
+  const toggle = document.querySelector('#userMenuToggle');
+  document.querySelector('#userMenuName').textContent = state.currentUser.name;
+  toggle.title = `${state.currentUser.email} · ${state.currentUser.role === 'admin' ? 'Giáo viên' : 'Học viên'}`;
 }
 
 function renderStats() {
@@ -643,8 +645,32 @@ document.querySelector('#retryExam').addEventListener('click', () => {
 
 document.querySelector('#accountButton').addEventListener('click', () => {
   if (state.inProgress) return;
-  if (state.currentUser) return window.location.assign('/home');
   openAuthDialog('login');
+});
+document.querySelector('#userMenuToggle').addEventListener('click', () => {
+  const toggle = document.querySelector('#userMenuToggle');
+  const dropdown = document.querySelector('#userMenuDropdown');
+  const isOpen = toggle.getAttribute('aria-expanded') === 'true';
+  toggle.setAttribute('aria-expanded', String(!isOpen));
+  dropdown.classList.toggle('hidden', isOpen);
+});
+document.querySelector('#userMenuDropdown a[href="/account"]').addEventListener('click', (event) => {
+  if (!state.inProgress) return;
+  event.preventDefault();
+  showToast('Hãy nộp bài hoặc đăng xuất trước khi mở quản lý tài khoản.');
+});
+document.addEventListener('click', (event) => {
+  const menu = document.querySelector('#userMenu');
+  if (!menu.contains(event.target)) {
+    document.querySelector('#userMenuToggle').setAttribute('aria-expanded', 'false');
+    document.querySelector('#userMenuDropdown').classList.add('hidden');
+  }
+});
+document.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape') {
+    document.querySelector('#userMenuToggle').setAttribute('aria-expanded', 'false');
+    document.querySelector('#userMenuDropdown').classList.add('hidden');
+  }
 });
 document.querySelector('#logoutButton').addEventListener('click', async () => {
   if (state.inProgress && !window.confirm(leaveWarning() ? `Đăng xuất? ${leaveWarning()}` : 'Đăng xuất sẽ hủy bài thi đang làm. Tiếp tục?')) return;

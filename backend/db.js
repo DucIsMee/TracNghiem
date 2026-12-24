@@ -110,8 +110,26 @@ function openDatabase(dataDir) {
 
   function saveUser(user) {
     run(`INSERT INTO users (id, name, email, password_hash, role, created_at) VALUES (?, ?, ?, ?, ?, ?)
-      ON CONFLICT(id) DO UPDATE SET name = excluded.name, password_hash = excluded.password_hash`,
+      ON CONFLICT(id) DO UPDATE SET name = excluded.name, email = excluded.email,
+        password_hash = excluded.password_hash, role = excluded.role`,
     user.id, user.name, user.email, user.passwordHash, user.role, user.createdAt ?? null);
+  }
+
+  function deleteUser(userId) {
+    transaction(() => {
+      run('DELETE FROM attempt_answers WHERE attempt_id IN (SELECT id FROM attempts WHERE user_id = ?)', userId);
+      run('DELETE FROM attempts WHERE user_id = ?', userId);
+      run('DELETE FROM exam_sessions WHERE user_id = ?', userId);
+      run('UPDATE exams SET created_by = NULL WHERE created_by = ?', userId);
+      run('DELETE FROM users WHERE id = ?', userId);
+    });
+  }
+
+  function updateUser(user) {
+    transaction(() => {
+      saveUser(user);
+      run('UPDATE attempts SET student_name = ?, role = ? WHERE user_id = ?', user.name, user.role, user.id);
+    });
   }
 
   function writeExam(exam, position) {
@@ -246,6 +264,8 @@ function openDatabase(dataDir) {
       answers: JSON.parse(row.answers)
     })),
     saveUser,
+    updateUser,
+    deleteUser,
     // Đề mới nằm đầu danh sách; đề đã có giữ nguyên vị trí.
     saveExam: (exam) => transaction(() => {
       writeExam(exam, all('SELECT COALESCE(MIN(position), 0) - 1 AS next FROM exams')[0].next);
