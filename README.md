@@ -55,7 +55,7 @@ Database SQLite được tạo tại `backend/data/scriptlab.db`. Đăng nhập 
 
 ### Tạo tài khoản giáo viên
 
-Tài khoản đăng ký thông thường có quyền học viên. Để cấp quyền giáo viên, vui lòng chọn vào ô tôi là giáo viên:
+Tài khoản đăng ký thông thường có quyền học viên. Để cấp quyền giáo viên, chọn **Tôi là giáo viên** và nhập mã được quản trị viên cấp. Có thể cấu hình nhiều mã trong `.env` bằng biến `ADMIN_SETUP_KEYS`, phân cách bằng dấu phẩy; mỗi mã hợp lệ đều có thể cấp quyền giáo viên. Sau khi sửa `.env`, khởi động lại server.
 
 ### Cấu hình gửi OTP qua Gmail
 

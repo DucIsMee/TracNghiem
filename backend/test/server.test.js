@@ -23,6 +23,7 @@ async function startTestServer(t, options = {}) {
     dataDir,
     publicDir: path.join(__dirname, '..', '..', 'frontend'),
     adminSetupKey: options.adminSetupKey || '',
+    adminSetupKeys: options.adminSetupKeys,
     googleOAuth: options.googleOAuth,
     mailTransport: options.mailTransport,
     sendOtpEmail: options.sendOtpEmail
@@ -322,6 +323,34 @@ test('requires a valid setup key for a selected teacher account and checks login
     })
   });
   assert.equal(wrongRole.status, 403);
+});
+
+test('accepts any configured teacher setup key', async (t) => {
+  const { baseUrl } = await startTestServer(t, { adminSetupKeys: ['teacher-key-one', 'teacher-key-two'] });
+  const firstTeacher = await register(baseUrl, {
+    name: 'Giáo viên Một',
+    email: 'teacher-one@example.com',
+    accountType: 'teacher',
+    adminSetupKey: 'teacher-key-one'
+  });
+  const secondTeacher = await register(baseUrl, {
+    name: 'Giáo viên Hai',
+    email: 'teacher-two@example.com',
+    accountType: 'teacher',
+    adminSetupKey: 'teacher-key-two'
+  });
+  const rejected = await register(baseUrl, {
+    name: 'Giáo viên Sai',
+    email: 'teacher-invalid@example.com',
+    accountType: 'teacher',
+    adminSetupKey: 'invalid-key'
+  });
+
+  assert.equal(firstTeacher.response.status, 201);
+  assert.equal(firstTeacher.payload.user.role, 'admin');
+  assert.equal(secondTeacher.response.status, 201);
+  assert.equal(secondTeacher.payload.user.role, 'admin');
+  assert.equal(rejected.response.status, 403);
 });
 
 test('routes visitors to a standalone login page and redirects signed-in users by role', async (t) => {

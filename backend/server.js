@@ -295,7 +295,23 @@ function parseCookies(header = '') {
 function createServer(options = {}) {
   const dataDir = options.dataDir || DEFAULT_DATA_DIR;
   const publicDir = options.publicDir || DEFAULT_PUBLIC_DIR;
-  const setupKey = options.adminSetupKey ?? process.env.ADMIN_SETUP_KEY ?? 'giaovien2026';
+  const configuredSetupKeys = options.adminSetupKeys
+    ?? (options.adminSetupKey !== undefined
+      ? [options.adminSetupKey]
+      : process.env.ADMIN_SETUP_KEYS?.split(',') ?? [process.env.ADMIN_SETUP_KEY ?? 'giaovien2026']);
+  const setupKeys = (Array.isArray(configuredSetupKeys) ? configuredSetupKeys : [configuredSetupKeys])
+    .flatMap((key) => String(key).split(','))
+    .map((key) => key.trim())
+    .filter(Boolean);
+  const isValidSetupKey = (candidate) => {
+    if (typeof candidate !== 'string') return false;
+    const candidateBytes = Buffer.from(candidate);
+    return setupKeys.some((key) => {
+      const keyBytes = Buffer.from(key);
+      return candidateBytes.length === keyBytes.length
+        && crypto.timingSafeEqual(candidateBytes, keyBytes);
+    });
+  };
   const pendingOtp = new Map();
   let mailTransport = options.mailTransport || null;
   if (!mailTransport && nodemailer && process.env.SMTP_HOST && process.env.SMTP_USER) {
@@ -976,9 +992,7 @@ function createServer(options = {}) {
       if (!['student', 'teacher'].includes(body.accountType)) {
         return sendJson(response, 400, { error: 'Loại tài khoản không hợp lệ.' });
       }
-      const isAdmin = typeof body.adminSetupKey === 'string' && setupKey.length > 0
-        && Buffer.byteLength(body.adminSetupKey) === Buffer.byteLength(setupKey)
-        && crypto.timingSafeEqual(Buffer.from(body.adminSetupKey), Buffer.from(setupKey));
+      const isAdmin = isValidSetupKey(body.adminSetupKey);
       if (body.accountType === 'teacher' && !isAdmin) {
         return sendJson(response, 403, { error: 'Cần mã mở quyền giáo viên hợp lệ để tạo tài khoản giáo viên.' });
       }
@@ -1078,9 +1092,7 @@ function createServer(options = {}) {
         return sendJson(response, 409, { error: 'Email này đã được đăng ký.' });
       }
 
-      const isAdmin = typeof body.adminSetupKey === 'string' && setupKey.length > 0
-        && Buffer.byteLength(body.adminSetupKey) === Buffer.byteLength(setupKey)
-        && crypto.timingSafeEqual(Buffer.from(body.adminSetupKey), Buffer.from(setupKey));
+      const isAdmin = isValidSetupKey(body.adminSetupKey);
       if (body.accountType !== undefined && !['student', 'teacher'].includes(body.accountType)) {
         return sendJson(response, 400, { error: 'Loại tài khoản không hợp lệ.' });
       }
